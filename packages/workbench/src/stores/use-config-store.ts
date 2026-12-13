@@ -9,7 +9,7 @@ import { createSettingsWriter } from "@workbench/utils/settings-writer";
 import { network } from "@workbench/services/network/runtime";
 import { channels } from "@workbench/services/channels/runtime";
 import { defaultCallScriptId } from "@workbench/lib/model-utils";
-import { bindSiteModels, siteVideoPreset } from "@workbench/lib/lingyu-video";
+import { bindSiteModels, isLingyuVideo, siteVideoPreset, unsupportedSiteVideo } from "@workbench/lib/lingyu-video";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { listCallScripts } from "./use-call-script-store";
@@ -152,6 +152,10 @@ export function getModelConfigIssue(config: AiConfig, value: string, scripts: Ca
     const decoded = decodeGroupModel(value);
     const name = modelOptionName(value);
     const { channel, group, model } = findGroupModel(config, value) || {};
+    // 原任务仍按提交时保存的脚本查询。只有新建任务需要检查当前支持的协议。
+    if (network?.kind === "browser" && !requestedScriptId && model && unsupportedSiteVideo(model)) {
+        return { message: "灵屿画布尚未适配该视频模型，请选择其他模型。", channelId: channel?.id, groupId: group?.id };
+    }
     const scriptId = requestedScriptId ?? (model && (model.scriptId ?? defaultCallScriptId(model.name, model.capability)));
     const script = scripts.find((item) => item.id === scriptId);
     let reason: string;
@@ -379,6 +383,9 @@ function withChannels(config: AiConfig, channels: ModelChannel[]): AiConfig {
 function pickDefaultModel(config: AiConfig, capability: ModelCapability, current: string) {
     const options = selectableModelsByCapability(config, capability);
     const normalized = normalizeModelOptionValue(current, config.channels);
+    if (!current && network?.kind === "browser" && capability === "video") {
+        return options.find(value => isLingyuVideo(modelOptionName(value))) ?? options[0] ?? "";
+    }
     return current ? normalized : options[0] || "";
 }
 

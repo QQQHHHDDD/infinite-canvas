@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lexer, walkTokens } from "marked";
 import { builtinCallScripts } from "@infinite-canvas/model-runtime/call-scripts/builtin";
-import { modelNames } from "../src/lib/lingyu-video";
+import { bindSiteModels, isLingyuVideo, siteVideoPreset } from "../src/lib/lingyu-video";
 import type { CallScript } from "@infinite-canvas/shared/models";
 
 // 只运行真实脚本 main；网络、流事件与素材转换使用固定样例，不需要账号。
@@ -888,6 +888,16 @@ for (const response of [{ status: "expired" }, { status: "done", video: { url: v
 
 const lingyuEndpoint = root + "/v1/videos";
 const lingyuCases: Case[] = [];
+const modelNames = [
+    "grok-imagine-video", "grok-imagine-video-1.5",
+    "MiniMax-H3-15S", "MiniMax-H3-2K-武庚纪", "Muse-Video-720-10S",
+    "dreamina-seedance-2.0", "dreamina-seedance-2.0-fast", "dreamina-seedance-2.0-mini",
+    "dreamina-seedance-2.5", "dreamina-seedance-2.5-flash",
+    "seedance2.0-930", "seedance-2.0-933", "seedance-2.0-720p-933s",
+    "seedance2.5-480s", "seedance2.5-720", "seedance2.5-720s",
+    "muse-video", "Muse-Video-HD", "muse_video_720", "MiniMax-H3-2K", "MiniMax-H3-15S-Pro",
+    "grok-imagine-video-1.5-fast", "seedance-2.6-pro", "seedance-2.0-mini",
+];
 for (const model of modelNames) {
     const input: Input = { model };
     const prompt = "测试提示词";
@@ -895,16 +905,18 @@ for (const model of modelNames) {
     let data: unknown;
     if (model.startsWith("grok-")) {
         data = { model, prompt, duration: 6, aspect_ratio: "16:9", resolution: "720p" };
-    } else if (model === "MiniMax-H3-15S") {
+    } else if (model.startsWith("MiniMax-H3-15S")) {
         input.options = { seconds: "15" };
         data = { model, prompt, seconds: "15", ratio: "16:9", metadata: { ratio: "16:9" } };
-    } else if (model === "MiniMax-H3-2K-武庚纪") {
+    } else if (model.startsWith("MiniMax-H3-2K")) {
         input.options = { resolution: "1440p" };
         data = { model, prompt, seconds: "6", ratio: "16:9", metadata: { ratio: "16:9" }, aspect_ratio: "16:9", resolution: "2k" };
-    } else if (model === "Muse-Video-720-10S") {
+    } else if (/^muse[-_]video/i.test(model)) {
         input.options = { seconds: "10" };
-        data = { model, prompt, duration: 10, ratio: "16:9", resolution: "720p", generation_mode: "text" };
-    } else if (model === "dreamina-seedance-2.0-mini") {
+        data = model === "Muse-Video-720-10S"
+            ? { model, prompt, duration: 10, ratio: "16:9", resolution: "720p", generation_mode: "text" }
+            : { model, prompt, duration: 10, aspect_ratio: "16:9" };
+    } else if (model.endsWith("seedance-2.0-mini")) {
         data = { model, prompt, seconds: 6, resolution: "720p", aspect_ratio: "16:9", metadata: { content: [] } };
     } else {
         data = [
@@ -919,9 +931,54 @@ for (const model of modelNames) {
         result: { id: model.startsWith("grok-") ? "request" : "task" },
     });
 }
+test("灵屿视频按系列绑定，保留原模型名和显式脚本", () => {
+    const channel = {
+        id: "site", name: "灵屿", baseUrl: "https://aitkpro.online",
+        groups: [{ id: "test", name: "视频", apiKey: "", models: [
+            ...modelNames.map(name => ({ name, capability: "video" as const, scriptId: "openai-video" })),
+            { name: "muse-video", capability: "video" as const, scriptId: "custom" },
+        ] }],
+    };
+    const models = bindSiteModels(channel).groups[0].models;
+    assert.deepEqual(models.map(item => item.name), [...modelNames, "muse-video"]);
+    assert.ok(models.slice(0, -1).every(item => item.scriptId === "lingyu-site-video-v1"));
+    assert.equal(models.at(-1)?.scriptId, "custom");
+    const other = { ...channel, baseUrl: "https://provider.example" };
+    assert.equal(bindSiteModels(other), other);
+    for (const name of ["muse-videoish", "other-muse-video", "grok-imagine-image", "seedancer", "minimax-h30", "unrelated-video"]) {
+        assert.equal(isLingyuVideo(name), false, name);
+    }
+    const preset = { videoSize: "1920x1080", videoSeconds: "6", vquality: "1080" };
+    assert.deepEqual(siteVideoPreset("muse-video", preset), { videoSize: "1280x720", vquality: "720", videoSeconds: "10" });
+    assert.equal(siteVideoPreset("MiniMax-H3-2K", preset)?.vquality, "1440");
+    assert.equal(siteVideoPreset("MiniMax-H3-15S-Pro", preset)?.videoSeconds, "15");
+});
+
 const lingyuQuery = { method: "get", url: lingyuEndpoint + "/task%2F1", headers: bearer };
 const mp4 = new Blob(["0000ftypisom"], { type: "video/mp4" });
 lingyuCases.push({
+    name: "未知视频协议不会自动提交表单",
+    input: { model: "unrelated-video" },
+    steps: [], error: /尚未适配/,
+}, {
+    name: "Muse 简版拒绝未支持的媒体，不降级成纯文本生成",
+    input: { model: "muse-video", videos: [videoUrl], options: { mode: "reference", seconds: "5" } },
+    steps: [], error: /视频或音频/,
+}, {
+    name: "Muse 带规格的型号保留原有参考图参数",
+    input: { model: "Muse-Video-720-10S", images: [imageUrl], options: { mode: "reference", seconds: "5" } },
+    steps: [{ method: "post", url: lingyuEndpoint, headers: bearer,
+        data: { model: "Muse-Video-720-10S", prompt: "测试提示词", duration: 5, ratio: "16:9", resolution: "720p", generation_mode: "reference", reference_images: [imageUrl] },
+        response: { id: "task" } }],
+    result: { id: "task" },
+}, {
+    name: "Muse 简版只发送支持的参考图参数",
+    input: { model: "muse-video", images: [imageUrl], options: { mode: "reference", seconds: "5" } },
+    steps: [{ method: "post", url: lingyuEndpoint, headers: bearer,
+        data: { model: "muse-video", prompt: "测试提示词", duration: 5, aspect_ratio: "16:9", images: [imageUrl] },
+        response: { id: "task" } }],
+    result: { id: "task" },
+}, {
     name: "固定时长不符时不提交任务",
     input: { model: "MiniMax-H3-15S" },
     steps: [], error: /要求 15 秒/,

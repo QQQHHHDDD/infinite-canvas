@@ -1,12 +1,31 @@
 import type { CallScript } from "@infinite-canvas/shared/models";
 import { createCallScriptSource } from "./template.js";
 
+// 按协议分支匹配，具体变体先于通用系列。只识别名称边界，不改写发给上游的模型名。
+const videoFamilies = [
+    ["musePreset", /^muse[-_]video[-_]\d+p?[-_]\d+s(?:[-_]|$)/i],
+    ["muse", /^muse[-_]video(?:[-_]|$)/i],
+    ["h3fixed", /^minimax[-_]h3[-_]15s(?:[-_]|$)/i],
+    ["h3twoK", /^minimax[-_]h3[-_]2k(?:[-_]|$)/i],
+    ["grok15", /^grok[-_]imagine[-_]video[-_]1\.5(?:[-_]|$)/i],
+    ["grok", /^grok[-_]imagine[-_]video(?:[-_]|$)/i],
+    ["seedanceMini", /^(?:dreamina[-_])?seedance(?:[-_]?\d+(?:\.\d+)?)?[-_]mini(?:[-_]|$)/i],
+    ["seedance", /^(?:dreamina[-_])?seedance(?:[-_]|\d|$)/i],
+] as const;
+
+export function lingyuVideoFamily(name: string) {
+    const model = name.trim();
+    return videoFamilies.find(([, pattern]) => pattern.test(model))?.[0];
+}
+
+// 调用脚本独立运行，从同一份静态规则生成匹配表。
+const scriptFamilies = videoFamilies.map(([family, pattern]) => `["${family}", ${pattern}]`).join(",\n    ");
+
 export const lingyuVideoScript: CallScript = {
     id: "lingyu-site-video-v1",
-    name: "灵屿全站视频（16 模型）",
-    description: "适用于 aitkpro.online 的 Grok、MiniMax H3、Muse 与 Seedance 视频模型。使用渠道分组中填写的密钥。",
+    name: "灵屿视频",
+    description: "适用于 aitkpro.online 的 Grok、MiniMax H3、Muse 与 Seedance 视频模型。",
     capability: "video",
-    // 恢复任务时会校验脚本全文，保留旧版脚本末尾的换行。
     source: createCallScriptSource("video", String.raw`const {
     model,
     apiKey,
@@ -19,26 +38,6 @@ export const lingyuVideoScript: CallScript = {
     utils,
 } = params;
 
-// 灵屿 AI · 2026-12-10 · 新版 Infinite Canvas 调用协议。
-// 仅匹配已核对的站内模型；查询任务时不依赖模型和生成设置。
-const modelFamilies = {
-    "grok-imagine-video": "grok",
-    "grok-imagine-video-1.5": "grok15",
-    "minimax-h3-15s": "h3fixed",
-    "minimax-h3-2k-武庚纪": "h3twoK",
-    "muse-video-720-10s": "muse",
-    "dreamina-seedance-2.0-mini": "seedanceMini",
-    "dreamina-seedance-2.0": "seedance",
-    "dreamina-seedance-2.0-fast": "seedance",
-    "dreamina-seedance-2.5": "seedance",
-    "dreamina-seedance-2.5-flash": "seedance",
-    "seedance2.0-930": "seedance",
-    "seedance-2.0-933": "seedance",
-    "seedance-2.0-720p-933s": "seedance",
-    "seedance2.5-480s": "seedance",
-    "seedance2.5-720": "seedance",
-    "seedance2.5-720s": "seedance",
-};
 const failedStatuses = [
     "failed",
     "failure",
@@ -248,12 +247,11 @@ if (taskId != null && taskId !== "") {
 }
 
 const name = String(model || "").trim();
-const modelKey = name.toLowerCase();
-const family = Object.hasOwn(modelFamilies, modelKey)
-    ? modelFamilies[modelKey]
-    : undefined;
+const family = [
+    ${scriptFamilies}
+].find(([, pattern]) => pattern.test(name))?.[0];
 if (!family) {
-    throw scriptError("此模型尚未收录到灵屿视频脚本包，请使用清单中的准确模型名称");
+    throw scriptError("灵屿画布尚未适配该视频模型，请选择其他模型");
 }
 if (!String(apiKey || "").trim()) {
     throw scriptError("请在渠道设置里填写自己的 API Key");
@@ -453,11 +451,11 @@ if (h3) {
             };
         }
     }
-} else if (family === "muse") {
+} else if (family === "muse" || family === "musePreset") {
     if (![5, 10, 15, 20, 30, 40, 50, 60].includes(duration)) {
         throw scriptError("Muse 可选 5、10、15、20、30、40、50、60 秒");
     }
-    if (resolution !== "720p") {
+    if (family === "musePreset" && resolution !== "720p") {
         throw scriptError("Muse 当前模型只支持 720p");
     }
     if (!["16:9", "9:16", "1:1"].includes(aspect)) {
@@ -482,24 +480,23 @@ if (h3) {
         }
         return urls;
     }
-    body = {
-        model: name,
-        prompt: textPrompt,
-        duration,
-        ratio: aspect,
-        resolution,
-        generation_mode: !hasMedia
+    // 基础接口只接受 aspect_ratio，规格型接口使用 ratio 和显式生成模式。
+    body = { model: name, prompt: textPrompt, duration };
+    if (family === "muse") {
+        if (videos.length || audios.length) {
+            throw scriptError("该 Muse 模型暂不支持视频或音频参考，请移除素材或切换模型");
+        }
+        body.aspect_ratio = aspect;
+        if (images.length) body.images = await publicUrls(images);
+    } else {
+        body.ratio = aspect;
+        body.resolution = resolution;
+        body.generation_mode = !hasMedia
             ? "text"
-            : videos.length || audios.length ? "multimodal" : "reference",
-    };
-    if (images.length) {
-        body.reference_images = await publicUrls(images);
-    }
-    if (videos.length) {
-        body.reference_videos = await publicUrls(videos);
-    }
-    if (audios.length) {
-        body.reference_audios = await publicUrls(audios);
+            : videos.length || audios.length ? "multimodal" : "reference";
+        if (images.length) body.reference_images = await publicUrls(images);
+        if (videos.length) body.reference_videos = await publicUrls(videos);
+        if (audios.length) body.reference_audios = await publicUrls(audios);
     }
 } else if (family === "seedanceMini") {
     if (duration < 4 || duration > 15) {

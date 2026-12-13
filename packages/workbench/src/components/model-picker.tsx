@@ -1,5 +1,5 @@
 import { modelCapabilityLabels } from "@workbench/constant/labels";
-import { siteVideoPreset, type VideoPreset } from "@workbench/lib/lingyu-video";
+import { siteVideoPreset, unsupportedSiteVideo, type VideoPreset } from "@workbench/lib/lingyu-video";
 import { network } from "@workbench/services/network/runtime";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@infinite-canvas/plugin-sdk/ui/select";
 import { CheckIcon, ChevronDownIcon, Layers3 } from "lucide-react";
@@ -35,13 +35,15 @@ function SiteModelPicker({ config, capability, value, id, onChange, fullWidth, c
     const current = findGroupModel(config, value || "");
     const group = groups.find(item => item.id === current?.group.id);
     const model = group?.models.find(item => item.name === current?.model?.name);
+    const label = model ? model.name + (unsupportedSiteVideo(model) ? "（未适配）" : "") : "选择模型";
     const select = (groupId: string, name: string) => {
         onChange(encodeGroupModel(groupId, name), capability === "video" ? siteVideoPreset(name, config) : undefined);
     };
     const setGroup = (groupId: string) => {
         const next = groups.find(item => item.id === groupId);
         if (!next) return;
-        const match = next.models.find(item => item.name === model?.name) ?? next.models[0];
+        const match = next.models.find(item => item.name === model?.name && !unsupportedSiteVideo(item))
+            ?? next.models.find(item => !unsupportedSiteVideo(item)) ?? next.models[0];
         select(next.id, match.name);
     };
     const selectors = <>
@@ -57,13 +59,13 @@ function SiteModelPicker({ config, capability, value, id, onChange, fullWidth, c
             </SelectContent>
         </Select>
         <Select value={model?.name ?? ""} onValueChange={name => group && name && select(group.id, name)} disabled={!group}>
-            <SelectTrigger id={id} aria-label="选择模型" className="w-full min-w-0 gap-2 bg-background text-left" title={model?.name}>
+            <SelectTrigger id={id} aria-label="选择模型" className="w-full min-w-0 gap-2 bg-background text-left" title={label}>
                 {model ? <ModelIcon model={model.name} /> : null}<small className="ly-label">模型</small>
-                <span className="flex-1 truncate">{model?.name || "选择模型"}</span>
+                <span className="flex-1 truncate">{label}</span>
             </SelectTrigger>
             <SelectContent className="z-[1350] max-w-[calc(100vw-24px)]" position="popper" data-canvas-no-zoom>
-                {group?.models.map(item => <SelectItem key={item.name} value={item.name} textValue={item.name}>
-                    <ModelIcon model={item.name} />{item.name}
+                {group?.models.map(item => <SelectItem key={item.name} value={item.name} textValue={item.name} disabled={unsupportedSiteVideo(item)}>
+                    <ModelIcon model={item.name} />{item.name}{unsupportedSiteVideo(item) && <small>未适配</small>}
                 </SelectItem>)}
             </SelectContent>
         </Select>
@@ -74,7 +76,7 @@ function SiteModelPicker({ config, capability, value, id, onChange, fullWidth, c
             <button type="button" className={cn("flex h-8 min-w-0 items-center gap-2 rounded-md border px-2 text-sm", className)}
                 title={value ? modelOptionLabel(config, value) : "选择分组和模型"} onPointerDown={event => event.stopPropagation()}>
                 <Layers3 className="size-4 shrink-0 text-primary" />
-                <span className="truncate">{model ? group?.name + " · " + model.name : "选择分组和模型"}</span>
+                <span className="truncate">{model ? group?.name + " · " + label : "选择分组和模型"}</span>
                 <ChevronDownIcon className="size-4 shrink-0" />
             </button>
         </PopoverTrigger>

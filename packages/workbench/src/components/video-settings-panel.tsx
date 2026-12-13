@@ -6,7 +6,9 @@ import { type CanvasTheme } from "@workbench/lib/canvas-theme";
 import { normalizeGenerationOptions, visibleOptions } from "@workbench/lib/generation-options";
 import { clampVideoSeconds, computeVideoSize, inferVideoRatio, parseAspectRatio, parseVideoResolution, readVideoDimensions, VIDEO_SECONDS_MAX, VIDEO_SECONDS_MIN, videoRatioOptions } from "@workbench/lib/media-size";
 import { ArrowLeftRight } from "lucide-react";
-import { type AiConfig } from "@workbench/stores/use-config-store";
+import { modelOptionName, type AiConfig } from "@workbench/stores/use-config-store";
+import { lingyuVideoFamily } from "@infinite-canvas/model-runtime/call-scripts/lingyu";
+import { network } from "@workbench/services/network/runtime";
 
 const videoModeOptions = [
     { value: "frames", label: "首尾帧模式" },
@@ -53,23 +55,27 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
     return (
         <div className={className} style={{ color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()}>
             {showTitle ? <div className="text-lg font-semibold">视频设置</div> : null}
-            <SettingGroup title="清晰度" color={theme.node.muted}>
-                <div className="grid grid-cols-4 gap-2.5">
-                    {resolutionList.map((item) => (
-                        <OptionPill key={item.value} selected={resolution === item.value} theme={theme} onClick={() => selectResolution(item.value)}>
-                            {item.label}
-                        </OptionPill>
-                    ))}
-                    <ResolutionInput value={resolution} theme={theme} onChange={selectResolution} />
-                </div>
-            </SettingGroup>
-            <SettingGroup title="尺寸" color={theme.node.muted}>
-                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
-                    <DimensionInput prefix="W" value={dimensions.width} disabled={selectedRatio === "auto"} theme={theme} onChange={(value) => updateDimension("width", value, dimensions, onConfigChange)} />
-                    <ArrowLeftRight className="size-4 opacity-45" aria-hidden="true" />
-                    <DimensionInput prefix="H" value={dimensions.height} disabled={selectedRatio === "auto"} theme={theme} onChange={(value) => updateDimension("height", value, dimensions, onConfigChange)} />
-                </div>
-            </SettingGroup>
+            {modelSetsResolution(config.videoModel) ? (
+                <p className="text-sm" style={{ color: theme.node.muted }}>清晰度由模型决定，可调整画面比例。</p>
+            ) : <>
+                <SettingGroup title="清晰度" color={theme.node.muted}>
+                    <div className="grid grid-cols-4 gap-2.5">
+                        {resolutionList.map((item) => (
+                            <OptionPill key={item.value} selected={resolution === item.value} theme={theme} onClick={() => selectResolution(item.value)}>
+                                {item.label}
+                            </OptionPill>
+                        ))}
+                        <ResolutionInput value={resolution} theme={theme} onChange={selectResolution} />
+                    </div>
+                </SettingGroup>
+                <SettingGroup title="尺寸" color={theme.node.muted}>
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
+                        <DimensionInput prefix="W" value={dimensions.width} disabled={selectedRatio === "auto"} theme={theme} onChange={(value) => updateDimension("width", value, dimensions, onConfigChange)} />
+                        <ArrowLeftRight className="size-4 opacity-45" aria-hidden="true" />
+                        <DimensionInput prefix="H" value={dimensions.height} disabled={selectedRatio === "auto"} theme={theme} onChange={(value) => updateDimension("height", value, dimensions, onConfigChange)} />
+                    </div>
+                </SettingGroup>
+            </>}
             <SettingGroup title="比例" color={theme.node.muted}>
                 <div className="grid grid-cols-4 gap-2.5">
                     {ratioList.map((item) => (
@@ -107,7 +113,12 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
     );
 }
 
-export function videoResolutionLabel(value: string) {
+function modelSetsResolution(model: string) {
+    return network?.kind === "browser" && lingyuVideoFamily(modelOptionName(model)) === "muse";
+}
+
+export function videoResolutionLabel(value: string, model = "") {
+    if (modelSetsResolution(model)) return "默认清晰度";
     return `${parseVideoResolution(value)}p`;
 }
 
