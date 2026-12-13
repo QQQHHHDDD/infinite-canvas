@@ -19,8 +19,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
 
+import { AgentMarkdown } from "./agent-markdown";
 import { Shimmer } from "./shimmer";
 
 interface ReasoningContextValue {
@@ -211,7 +211,7 @@ export const ReasoningContent = memo(
       )}
       {...props}
     >
-      <Streamdown>{children}</Streamdown>
+      <AgentMarkdown>{children}</AgentMarkdown>
     </CollapsibleContent>
   )
 );
