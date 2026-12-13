@@ -289,7 +289,7 @@ export async function loadChannelConfig() {
     void importChannelFromUrl();
 }
 
-/** 地址栏带 baseUrl 与 apiKey 时补齐渠道与分组，读取后立即从地址栏移除；模型由渠道设置面板自动拉取。 */
+/** 读取后立即从地址栏移除渠道配置。 */
 async function importChannelFromUrl() {
     const params = new URLSearchParams(location.search);
     const baseUrl = (params.get("baseUrl") ?? params.get("baseurl"))?.replace(/\/+$/, "");
@@ -298,24 +298,27 @@ async function importChannelFromUrl() {
     ["baseUrl", "baseurl", "apiKey", "apikey"].forEach((key) => params.delete(key));
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
     if (apiKey) toast.warning("温馨提示：您的密钥出现在了网页地址中，建议使用完后轮换密钥，避免泄漏。", { ...workbenchMessageOptions.warning, duration: 15000 });
+    try {
+        await importChannelKey(baseUrl, apiKey);
+    } catch {
+        toast.error("无法导入渠道，请检查服务地址后重试。", workbenchMessageOptions.error);
+    }
+}
+
+export async function importChannelKey(baseUrl: string, apiKey: string | null, groupName?: string, channelName?: string) {
     const current = useConfigStore.getState().config.channels;
     const existing = current.find((item) => item.baseUrl.replace(/\/+$/, "") === baseUrl);
     const sameKey = existing?.groups.find((item) => item.apiKey === apiKey);
     if (existing && (!apiKey || sameKey)) {
+        if (sameKey) await updateChannels(current);
         useConfigStore.setState({ isConfigOpen: true, configSelection: { tab: "builtin:channels", channelId: existing.id, groupId: sameKey?.id ?? existing.groups[0]?.id } });
         return;
     }
-    let host: string[];
-    try {
-        host = new URL(baseUrl).hostname.split(".");
-    } catch {
-        toast.error("链接中的服务地址无效，需要以 http:// 或 https:// 开头。", workbenchMessageOptions.error);
-        return;
-    }
-    const channel = existing ?? createModelChannel({ name: host.at(-2) ?? host[0], baseUrl });
-    const group = createModelGroup({ name: `分组 ${channel.groups.length + 1}`, apiKey: apiKey ?? "", hasApiKey: Boolean(apiKey) });
+    const host = new URL(baseUrl).hostname.split(".");
+    const channel = existing ?? createModelChannel({ name: channelName || (host.at(-2) ?? host[0]), baseUrl });
+    const group = createModelGroup({ name: groupName || `分组 ${channel.groups.length + 1}`, apiKey: apiKey ?? "", hasApiKey: Boolean(apiKey) });
     const next = { ...channel, groups: [...channel.groups, group] };
-    void updateChannels(existing ? current.map((item) => item === existing ? next : item) : [...current, next]);
+    await updateChannels(existing ? current.map((item) => item === existing ? next : item) : [...current, next]);
     useConfigStore.setState({ isConfigOpen: true, configSelection: { tab: "builtin:channels", channelId: channel.id, groupId: group.id }, autoFetchGroupId: apiKey ? group.id : null });
 }
 
