@@ -1,3 +1,4 @@
+import { siteFetch } from "@workbench/services/lingyu";
 import { network } from "@workbench/services/network/runtime";
 import { modelCapabilityLabels } from "@workbench/constant/labels";
 import { runScript, type ScriptHost } from "@infinite-canvas/model-runtime/script";
@@ -54,7 +55,7 @@ export async function runModelCall<T = unknown>(args: RunPluginArgs & { config: 
 }
 
 /** 浏览器读取素材、上传公开链接和识别本地代理的方式。 */
-export function createBrowserScriptHost(signal?: AbortSignal): ScriptHost {
+export function createBrowserScriptHost(signal?: AbortSignal, config?: ModelExecutionConfig): ScriptHost {
     const toBlob = async (source: string | Blob) => {
         if (source instanceof Blob) return source;
         try {
@@ -68,6 +69,7 @@ export function createBrowserScriptHost(signal?: AbortSignal): ScriptHost {
         }
     };
     return {
+        fetch: config && network.kind === "browser" ? siteFetch(config) : undefined,
         mapUrl: network.url,
         toBlob,
         toDataUrl: async (source) => {
@@ -100,7 +102,7 @@ export function createBrowserScriptHost(signal?: AbortSignal): ScriptHost {
  * 脚本只定义 main(params)，参数与工具通过一个对象提供，不注入零散变量。
  */
 export async function runModelPlugin<T = unknown>(args: RunPluginArgs): Promise<T> {
-    const host = createBrowserScriptHost(args.signal);
+    const host = createBrowserScriptHost(args.signal, args.config);
     try {
         return await runScript<T>(args, {
             ...host,

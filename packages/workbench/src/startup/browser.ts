@@ -1,5 +1,5 @@
 import { initializePlugins } from "../services/plugins/runtime";
-import { defaultSiteChannel } from "../lib/lingyu-video";
+import { siteChannels } from "../services/lingyu";
 import { createBrowserStorage } from "../services/storage/browser";
 import { prepareBrowserStorage } from "../services/storage/browser-stores";
 import { initializeStorage } from "../services/storage/runtime";
@@ -13,7 +13,8 @@ import { initializeStorageInspection } from "../services/storage-inspection/runt
 import { createBrowserStorageInspection } from "../services/storage-inspection/browser";
 
 export async function startBrowser() {
-    await prepareBrowserStorage();
+    const catalog = siteChannels();
+    await Promise.all([prepareBrowserStorage(), catalog]);
     const storage = createBrowserStorage();
     initializeStorage(storage);
     initializeStorageInspection(createBrowserStorageInspection());
@@ -35,7 +36,7 @@ export async function startBrowser() {
     ]);
     initializeNetwork(createBrowserNetwork());
     initializeChannels(createBrowserChannels());
-    await loadChannelConfig([defaultSiteChannel]);
+    await loadChannelConfig(await catalog);
     initializeModels(createBrowserModels());
     initializePlugins(createBrowserPlugins());
 }

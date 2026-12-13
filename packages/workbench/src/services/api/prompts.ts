@@ -1,3 +1,4 @@
+import { localPreview } from "@workbench/services/lingyu";
 import { appDatabase } from "@workbench/utils/indexed-db";
 import localforage from "localforage";
 
@@ -140,6 +141,10 @@ async function getSourcePrompts(source: PromptSource): Promise<Prompt[]> {
 }
 
 async function getAllPrompts(): Promise<Prompt[]> {
+    if (localPreview) {
+        const examples: Prompt[] = await fetch("/samples/prompts.json").then(response => response.json());
+        return examples.map(item => ({ ...item, sourceId: "samples", tags: [item.category], referenceImageUrls: [], preview: item.coverUrl, author: "灵屿", description: item.prompt, githubUrl: "" }));
+    }
     const settled = await Promise.all(
         enabledSources().map(async (source) => {
             try {

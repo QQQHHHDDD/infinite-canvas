@@ -1,3 +1,4 @@
+import { localPreview } from "@workbench/services/lingyu";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -12,7 +13,7 @@ export function usePromptSourceScheduler() {
     const intervalMinutes = usePromptSourceStore((state) => state.schedule.intervalMinutes);
 
     useEffect(() => {
-        if (!intervalMinutes) return;
+        if (localPreview || !intervalMinutes) return;
         let running = false;
         const tick = async () => {
             if (running) return;

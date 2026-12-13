@@ -1,4 +1,5 @@
-import { BookOpen, FolderPlus, LoaderCircle, Plus, Send, SlidersHorizontal, Square, X } from "lucide-react";
+import { network } from "@workbench/services/network/runtime";
+import { AudioLines, Bot, Image, Video, BookOpen, FolderPlus, LoaderCircle, Plus, Send, SlidersHorizontal, Square, X } from "lucide-react";
 import { useId, useRef, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
@@ -21,6 +22,10 @@ import type { CreateMode } from "@workbench/services/create/logs";
 import { CreationPromptEditor } from "./create-prompt-editor";
 
 const createTypes = [["agent", "Agent 模式", "Agent"], ["image", "图片创作", "图片"], ["video", "视频创作", "视频"], ["audio", "音频创作", "音频"]] as const;
+
+const siteTypes = [
+    ["image", "图片", Image], ["video", "视频", Video], ["audio", "音频", AudioLines], ["agent", "AI 助手", Bot],
+] as const;
 
 type UpdateAiConfig = <K extends Exclude<keyof AiConfig, "channels">>(key: K, value: AiConfig[K]) => unknown;
 
@@ -47,17 +52,24 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
     // 输入框会在空白页和底部之间换位，按实例区分滑动指示条，避免跨位置飞入。
     const typeIndicatorId = useId();
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
-    const disabled = !prompt || running;
+    const site = network.kind === "browser";
     const summary = type === "agent" ? "" : type === "image"
         ? `${imageSizeLabel(config.size).replace(/^(\d+)k/i, "$1K")} · ${Math.max(1, Math.min(10, Number(config.count) || 1))} 张`
         : type === "video"
             ? `${videoResolutionLabel(config.vquality)} · ${videoSizeLabel(config.videoSize)} · ${videoSecondsLabel(config.videoSeconds)}`
             : `${audioVoiceLabel(config.audioVoice)} · ${audioFormatLabel(config.audioFormat)} · ${audioSpeedLabel(config.audioSpeed)}`;
     const modelKey = type === "agent" ? "textModel" : type === "image" ? "imageModel" : type === "video" ? "videoModel" : "audioModel";
+    const disabled = !prompt.trim() || running || (site && !config[modelKey]);
     return (
-        <div className={inline ? "relative w-full" : "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background to-transparent px-3 pb-3 pt-12 sm:px-6 sm:pb-5"}>
-            <div className="pointer-events-auto mx-auto max-w-[1000px] rounded-[24px] border bg-card px-3 pb-3 pt-3 sm:px-4 shadow-[0_16px_50px_rgba(0,0,0,0.09)]">
+        <div data-site-docked={site && !inline || undefined} className={inline ? "relative w-full" : "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background to-transparent px-3 pb-3 pt-12 sm:px-6 sm:pb-5"}>
+            <div data-site-composer={site ? type : undefined} className="pointer-events-auto mx-auto max-w-[1000px] rounded-[24px] border bg-card px-3 pb-3 pt-3 sm:px-4 shadow-[0_16px_50px_rgba(0,0,0,0.09)]">
+                {site && <div className="ly-modes" role="tablist" aria-label="创作类型">
+                    {siteTypes.map(([value, label, Icon]) => <button key={value} type="button" role="tab" aria-selected={type === value} onClick={() => onTypeChange(value)}>
+                        <Icon size={17} />{label}
+                    </button>)}
+                </div>}
                 <div
+                    data-references
                     className="flex min-h-[84px] items-center gap-3 overflow-x-auto px-1 py-2"
                     onDragOver={(event) => event.preventDefault()}
                     onDrop={(event) => {
@@ -70,7 +82,7 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
                         className="grid h-[72px] w-14 shrink-0 -rotate-6 place-items-center rounded-sm border border-dashed bg-muted/60 text-muted-foreground transition hover:rotate-0 hover:bg-muted hover:text-foreground"
                         onClick={() => fileInput.current?.click()}
                     >
-                        <Plus className="size-5" />
+                        <Plus className="size-5" />{site && <span aria-hidden="true">参考图</span>}
                         <span className="sr-only">添加参考图</span>
                     </button>
                     <TooltipProvider delayDuration={120}>
@@ -106,9 +118,10 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
                     references={references}
                     placeholder={type === "agent" ? "描述你想完成的任务，Agent 会先给出生成卡片，确认后再生成…" : type === "image" ? "描述画面主体、风格、构图、光线和用途，输入 @ 引用参考图…" : type === "video" ? "描述镜头运动、主体动作、场景氛围和画面风格，输入 @ 引用参考图…" : "描述要生成的声音内容、语气和用途，例如温暖自然的中文旁白…"}
                     onChange={onPromptChange}
-                    onSubmit={onGenerate}
+                    onSubmit={() => { if (!disabled) onGenerate(); }}
                 />
-                <div className="mt-1.5 flex items-center gap-1.5 sm:flex-wrap sm:gap-2">
+                <div data-composer-actions className="mt-1.5 flex items-center gap-1.5 sm:flex-wrap sm:gap-2">
+                    {!site && <>
                     <Select value={type} onValueChange={(value) => onTypeChange(value as CreateMode)}>
                         <SelectTrigger size="sm" aria-label="创作类型" className="shrink-0 rounded-full sm:hidden"><SelectValue /></SelectTrigger>
                         <SelectContent>{createTypes.map(([value, , short]) => <SelectItem key={value} value={value}>{short}</SelectItem>)}</SelectContent>
@@ -131,12 +144,21 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
                             </button>
                         ))}
                     </div>
+                    </>}
                     <ModelPicker
+                        fullWidth={site}
                         config={config}
                         value={type === "agent" ? config.textModel : config[modelKey] || config.model}
                         capability={type === "agent" ? "text" : type}
-                        onChange={(model) => updateConfig(modelKey, model)}
-                        className="min-w-0 flex-1 sm:max-w-[220px] sm:min-w-[9rem] sm:flex-none"
+                        onChange={(model, preset) => {
+                            updateConfig(modelKey, model);
+                            if (preset) {
+                                updateConfig("vquality", preset.vquality);
+                                updateConfig("videoSize", preset.videoSize);
+                                updateConfig("videoSeconds", preset.videoSeconds);
+                            }
+                        }}
+                        className={site ? "ly-pickers" : "min-w-0 flex-1 sm:max-w-[220px] sm:min-w-[9rem] sm:flex-none"}
                         onMissingConfig={() => openConfigDialog(false)}
                     />
                     {type === "agent" ? <CreateAgentSettings /> : <Popover>
@@ -159,9 +181,9 @@ export function CreateComposer({ type, onTypeChange, prompt, onPromptChange, ref
                         <ComposerTool label="提示词库" icon={<BookOpen className="size-4" />} onClick={onOpenPrompts} />
                         <ComposerTool label="我的资产" icon={<FolderPlus className="size-4" />} onClick={onOpenAssets} />
                     </TooltipProvider>
-                    <Button type="button" size="icon" className="ml-auto shrink-0 rounded-full" disabled={running ? !onStop : disabled} aria-busy={running} onClick={running && onStop ? onStop : onGenerate}>
+                    <Button type="button" size={site ? "default" : "icon"} data-submit className="ml-auto shrink-0 rounded-full" disabled={running ? !onStop : disabled} aria-busy={running} onClick={running && onStop ? onStop : onGenerate}>
                         {running && onStop ? <Square className="size-4 fill-current" /> : running ? <LoaderCircle className="animate-spin" /> : <Send />}
-                        <span className="sr-only">{running && onStop ? "停止" : "生成"}</span>
+                        <span className={site ? "" : "sr-only"}>{running && onStop ? "停止" : site && type === "agent" ? "发送" : "生成"}</span>
                     </Button>
                 </div>
             </div>

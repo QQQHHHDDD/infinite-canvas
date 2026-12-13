@@ -112,7 +112,7 @@ async function runAgentMessage(projectId: string, threadId: string, options: Age
     const toolItemIds = new Map<string, string>();
     let assistantId = "";
     let compacted = false;
-    let failureMessage = "请在渠道设置中选择可用的文本模型，再发送消息。";
+    let failureMessage = "请选择可用的助手模型，再发送消息。";
     agent.setAgentState({ runningThreadId: threadId, controller, liveItems: items, activeTab: "chat" });
     const updateItem = (id: string, patch: Partial<AgentChatItem>) => {
         items = items.map((item) => item.id === id ? { ...item, ...patch } : item);
@@ -124,7 +124,7 @@ async function runAgentMessage(projectId: string, threadId: string, options: Age
         const config = useConfigStore.getState().config;
         const requestConfig = resolveModelRequestConfig(config, config.textModel);
         requestConfig.reasoningEffort = requestConfig.agentSettings?.reasoningEffort ?? config.reasoningEffort;
-        failureMessage = "本次回复未完成，请稍后重试，或在渠道设置中检查模型与调用方式。";
+        failureMessage = "本次回复未完成，请稍后重试，或检查所选分组和模型。";
         const result = await runModelCall<TextAgentResult>({
             capability: "text",
             script: requestConfig.script,
@@ -193,7 +193,7 @@ async function runAgentMessage(projectId: string, threadId: string, options: Age
             return;
         }
         if (typeof result === "string" || !result.messages || !assistantId) {
-            failureMessage = "当前调用方式尚未支持画布操作，请在渠道设置中选择支持工具调用的文本调用方式。";
+            failureMessage = "当前模型不支持画布操作，请选择支持工具调用的模型。";
             throw new Error("TEXT_TOOLS_UNSUPPORTED");
         }
         signal.throwIfAborted();

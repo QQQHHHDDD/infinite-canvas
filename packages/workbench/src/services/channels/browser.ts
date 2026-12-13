@@ -1,19 +1,11 @@
-import { appDatabase } from "@workbench/utils/indexed-db";
-import { network } from "@workbench/services/network/runtime";
-import localforage from "localforage";
-import { fetchChannelModels } from "@infinite-canvas/model-runtime/channels";
-
+import { siteChannels } from "@workbench/services/lingyu";
 import type { ChannelAdapter } from "./runtime";
-import type { ModelChannel } from "@infinite-canvas/shared/channels";
 
+// The web edition never reads or writes legacy user-configured channels.
 export function createBrowserChannels(): ChannelAdapter {
-    const store = localforage.createInstance({ name: appDatabase, storeName: "channels", driver: localforage.INDEXEDDB });
     return {
-        load: () => store.getItem<ModelChannel[]>("channels"),
-        async save(channels) {
-            await store.setItem("channels", channels);
-            return channels;
-        },
-        listModels: (channel, group, format, signal) => fetchChannelModels(channel.baseUrl, group.apiKey, format, network.url, signal),
+        load: siteChannels,
+        async save() { throw new Error("灵屿分组由主站管理。"); },
+        async listModels(_channel, group) { return group.models.map(model => model.name); },
     };
 }

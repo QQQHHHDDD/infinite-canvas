@@ -1,0 +1,5 @@
+[
+    {"id":"whale","title":"鲸与灯塔","category":"绘本插画","coverUrl":"/samples/whale.png","prompt":"海边的白色灯塔，巨鲸跃入云端。阳光穿过金色积云，照亮清澈的蓝色海面，手绘动画风格，广角构图。"},
+    {"id":"tide","title":"落日航线","category":"旅行海报","coverUrl":"/samples/tide.svg","prompt":"白帆掠过暮色中的湖面，落日在山与山之间沉下，湖水映着金色的光。用紫色、珊瑚粉与橙黄画一张丝网印刷旅行海报。"},
+    {"id":"citrus","title":"柑橘香氛","category":"产品设计","coverUrl":"/samples/citrus.svg","prompt":"一瓶琥珀色的香水放在浅米色桌面上，旁边散落着橘子切片。午后的阳光斜照，树叶的剪影落在墙面，极简产品广告。"}
+]

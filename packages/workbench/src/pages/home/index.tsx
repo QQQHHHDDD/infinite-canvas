@@ -1,7 +1,8 @@
+import { network } from "@workbench/services/network/runtime";
 import { useEffect, useRef, useState, type UIEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
-import { Plus } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import type { CanvasAssetInput } from "@infinite-canvas/plugin-sdk";
 import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
@@ -42,7 +43,7 @@ export default function HomePage() {
     const projects = useCanvasStore((state) => state.projects);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const [mode, setMode] = useState<HomeMode>("create");
-    const [type, setType] = useState<CreateMode>("agent");
+    const [type, setType] = useState<CreateMode>(network.kind === "browser" ? "image" : "agent");
     const [prompt, setPrompt] = useState("");
     const [preparing, setPreparing] = useState(false);
     const [promptDialogOpen, setPromptDialogOpen] = useState(false);
@@ -107,9 +108,13 @@ export default function HomePage() {
         }
     };
 
-    return <main className="h-full overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)] text-foreground" onScroll={loadMorePrompts}>
+    const site = network.kind === "browser";
+    return <main data-site-home={site || undefined} className="h-full overflow-y-auto bg-background bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(rgba(245,245,244,.16)_1px,transparent_1px)] text-foreground" onScroll={loadMorePrompts}>
         <div className="mx-auto w-full max-w-6xl px-6 pb-16 pt-12 sm:pt-16">
-            <header className="text-center">
+            {site ? <header className="flex items-center justify-between gap-3">
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">开始创作</h1>
+                <Button variant="outline" onClick={() => navigate("/canvas?mode=new")}><Plus />新建画布</Button>
+            </header> : <header className="text-center">
                 <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-[38px]">
                     {greeting()}，今天想要<span className="text-primary">创作</span>什么？
                 </h1>
@@ -121,7 +126,7 @@ export default function HomePage() {
                         <span className="relative">{item === "create" ? "创作" : "画布"}</span>
                     </button>)}
                 </div>
-            </header>
+            </header>}
 
             <motion.section key={mode} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: HOME_SECTION_EASE }} className="mt-8" aria-label={mode === "create" ? "开始创作" : "最近画布"}>
                 {mode === "create" ? <CreateComposer
@@ -173,7 +178,22 @@ export default function HomePage() {
                 </div>}
             </motion.section>
 
-            <section className="mt-16" aria-labelledby="home-materials">
+            {site ? <section className="ly-inspire" aria-label="创作灵感">
+                <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-semibold">创作灵感</h2>
+                    <Button size="sm" variant="ghost" onClick={() => setPromptDialogOpen(true)}>提示词库<ArrowUpRight /></Button>
+                </div>
+                <div className="ly-examples">
+                    {prompts.slice(0, 3).map(item => <button type="button" key={item.id} title="使用提示词" onClick={() => {
+                        setPrompt(item.prompt);
+                        document.querySelector("[data-site-composer]")?.scrollIntoView({ block: "nearest" });
+                    }}>
+                        <img src={item.coverUrl} alt="" loading="lazy" />
+                        <span><b>{item.title}</b><ArrowUpRight size={16} /></span>
+                    </button>)}
+                </div>
+                {promptsQuery.isLoading ? <p>正在加载提示词…</p> : !prompts.length ? <p>暂时没有可用的提示词。</p> : null}
+            </section> : <section className="mt-16" aria-labelledby="home-materials">
                 <div className="flex items-end justify-between gap-4">
                     <div>
                         <h2 id="home-materials" className="text-lg font-semibold">素材</h2>
@@ -186,7 +206,7 @@ export default function HomePage() {
                 {!promptsQuery.isLoading && !promptsQuery.isError && prompts.length ? <p className="mt-6 text-center text-xs text-muted-foreground">
                     {promptsQuery.isFetchingNextPage ? "加载中…" : promptsQuery.hasNextPage ? "继续向下滚动加载更多" : "已经到底了"}
                 </p> : null}
-            </section>
+            </section>}
         </div>
         <PromptDetailDialog prompt={selectedPrompt} onClose={() => setSelectedPrompt(null)} onCopy={(text) => void copyText(text, "提示词已复制")} onSaveAsset={(item) => void savePromptAsset(item)} />
         <PromptSelectDialog open={promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={setPrompt} />

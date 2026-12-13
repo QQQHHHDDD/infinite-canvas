@@ -1,5 +1,8 @@
 import { modelCapabilityLabels } from "@workbench/constant/labels";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { siteVideoPreset, type VideoPreset } from "@workbench/lib/lingyu-video";
+import { network } from "@workbench/services/network/runtime";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@infinite-canvas/plugin-sdk/ui/select";
+import { CheckIcon, ChevronDownIcon, Layers3 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { ModelIcon } from "@workbench/components/model-icon";
@@ -7,13 +10,13 @@ import { Input } from "@infinite-canvas/plugin-sdk/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@infinite-canvas/plugin-sdk/ui/popover";
 import { cn } from "@infinite-canvas/plugin-sdk/ui/utils";
 import type { ModelCapability } from "@infinite-canvas/shared/models";
-import { findGroupModel, modelOptionLabel, modelOptionName, selectableModelsByCapability, type AiConfig } from "@workbench/stores/use-config-store";
+import { encodeGroupModel, findGroupModel, modelOptionLabel, modelOptionName, selectableModelsByCapability, type AiConfig } from "@workbench/stores/use-config-store";
 
 type ModelPickerProps = {
     id?: string;
     config: AiConfig;
     value?: string;
-    onChange: (model: string) => void;
+    onChange: (model: string, video?: VideoPreset) => void;
     capability?: ModelCapability;
     className?: string;
     fullWidth?: boolean;
@@ -21,7 +24,67 @@ type ModelPickerProps = {
     onMissingConfig?: () => void;
 };
 
-export function ModelPicker({ id, config, value, onChange, capability, className, fullWidth = false, placeholder, onMissingConfig }: ModelPickerProps) {
+export function ModelPicker(props: ModelPickerProps) {
+    return network.kind === "browser" ? <SiteModelPicker {...props} /> : <ChannelModelPicker {...props} />;
+}
+
+function SiteModelPicker({ config, capability, value, id, onChange, fullWidth, className }: ModelPickerProps) {
+    const groups = config.channels.flatMap(channel => channel.groups).map(group => ({
+        ...group, models: group.models.filter(model => !capability || model.capability === capability),
+    })).filter(group => group.models.length);
+    const current = findGroupModel(config, value || "");
+    const group = groups.find(item => item.id === current?.group.id);
+    const model = group?.models.find(item => item.name === current?.model?.name);
+    const select = (groupId: string, name: string) => {
+        onChange(encodeGroupModel(groupId, name), capability === "video" ? siteVideoPreset(name, config) : undefined);
+    };
+    const setGroup = (groupId: string) => {
+        const next = groups.find(item => item.id === groupId);
+        if (!next) return;
+        const match = next.models.find(item => item.name === model?.name) ?? next.models[0];
+        select(next.id, match.name);
+    };
+    const selectors = <>
+        <Select value={group?.id ?? ""} onValueChange={setGroup} disabled={!groups.length}>
+            <SelectTrigger aria-label="选择分组" className="w-full min-w-0 gap-2 bg-background text-left">
+                <Layers3 className="size-4 text-primary" /><small className="ly-label">分组</small>
+                <span className="flex-1 truncate">{group?.name ?? (groups.length ? "重新选择分组" : "暂无可用分组")}</span>
+            </SelectTrigger>
+            <SelectContent className="z-[1350] min-w-52" position="popper" data-canvas-no-zoom>
+                {groups.map(item => <SelectItem key={item.id} value={item.id} textValue={item.name}>
+                    <span className="flex items-center gap-3"><span>{item.name}</span><small className="text-muted-foreground">{item.models.length} 个模型</small></span>
+                </SelectItem>)}
+            </SelectContent>
+        </Select>
+        <Select value={model?.name ?? ""} onValueChange={name => group && name && select(group.id, name)} disabled={!group}>
+            <SelectTrigger id={id} aria-label="选择模型" className="w-full min-w-0 gap-2 bg-background text-left" title={model?.name}>
+                {model ? <ModelIcon model={model.name} /> : null}<small className="ly-label">模型</small>
+                <span className="flex-1 truncate">{model?.name || "选择模型"}</span>
+            </SelectTrigger>
+            <SelectContent className="z-[1350] max-w-[calc(100vw-24px)]" position="popper" data-canvas-no-zoom>
+                {group?.models.map(item => <SelectItem key={item.name} value={item.name} textValue={item.name}>
+                    <ModelIcon model={item.name} />{item.name}
+                </SelectItem>)}
+            </SelectContent>
+        </Select>
+    </>;
+    if (fullWidth) return <div className={cn("grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2", className)}>{selectors}</div>;
+    return <Popover>
+        <PopoverTrigger asChild>
+            <button type="button" className={cn("flex h-8 min-w-0 items-center gap-2 rounded-md border px-2 text-sm", className)}
+                title={value ? modelOptionLabel(config, value) : "选择分组和模型"} onPointerDown={event => event.stopPropagation()}>
+                <Layers3 className="size-4 shrink-0 text-primary" />
+                <span className="truncate">{model ? group?.name + " · " + model.name : "选择分组和模型"}</span>
+                <ChevronDownIcon className="size-4 shrink-0" />
+            </button>
+        </PopoverTrigger>
+        <PopoverContent className="z-[1200] grid max-w-[calc(100vw-24px)] gap-2" data-canvas-no-zoom onPointerDown={event => event.stopPropagation()}>
+            <span className="text-sm font-medium">分组与模型</span>{selectors}
+        </PopoverContent>
+    </Popover>;
+}
+
+function ChannelModelPicker({ id, config, value, onChange, capability, className, fullWidth = false, placeholder, onMissingConfig }: ModelPickerProps) {
     const pickerId = useId();
     const triggerRef = useRef<HTMLButtonElement>(null);
     const searchInput = useRef<HTMLInputElement>(null);

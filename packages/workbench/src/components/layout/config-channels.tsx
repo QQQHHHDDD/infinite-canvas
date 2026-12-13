@@ -8,7 +8,6 @@ import { createModelChannel, createModelGroup, normalizeChannelModels, updateCha
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { ChannelEditorPanel } from "./channel-editor-panel";
 import { ChannelRemoveConfirmation } from "./channel-remove-confirmation";
-import { RelayKeyPicker } from "./relay-key-picker";
 import styles from "./app-config-modal.module.css";
 import "./config-network.css";
 
@@ -78,7 +77,6 @@ export function ConfigChannels({ signal }: { signal: AbortSignal }) {
                 </div>
             </div>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <RelayKeyPicker signal={signal} />
                 {selectedChannel ? <div className="settings-network generation-workspace-controls shrink-0 border-b border-(--channel-line) p-4">
                     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                         <label className="grid min-w-0 gap-1.5 text-xs font-medium">渠道名称<Input className="settings-network-field text-sm! font-normal!" value={selectedChannel.name} onChange={(event) => updateChannel({ ...selectedChannel, name: event.target.value })} /></label>

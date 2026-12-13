@@ -1,8 +1,9 @@
 import { lingyuVideoScript } from "@infinite-canvas/model-runtime/call-scripts/lingyu";
+import { computeVideoSize, inferVideoRatio } from "./media-size";
 import type { ModelChannel } from "@infinite-canvas/shared/channels";
 
 const baseUrl = "https://aitkpro.online";
-const modelNames = [
+export const modelNames = [
     "grok-imagine-video", "grok-imagine-video-1.5",
     "MiniMax-H3-15S", "MiniMax-H3-2K-武庚纪", "Muse-Video-720-10S",
     "dreamina-seedance-2.0", "dreamina-seedance-2.0-fast", "dreamina-seedance-2.0-mini",
@@ -11,19 +12,6 @@ const modelNames = [
     "seedance2.5-480s", "seedance2.5-720", "seedance2.5-720s",
 ];
 const supported = new Set(modelNames.map((name) => name.toLowerCase()));
-
-export const defaultSiteChannel: ModelChannel = {
-    id: "lingyu-site-channel",
-    name: "灵屿 AI",
-    baseUrl,
-    groups: [{
-        id: "lingyu-site-videos",
-        name: "视频模型（填写密钥后使用）",
-        apiKey: "",
-        hasApiKey: false,
-        models: modelNames.map((name) => ({ name, capability: "video", scriptId: lingyuVideoScript.id })),
-    }],
-};
 
 export function isLingyuVideo(name: string) {
     return supported.has(name.toLowerCase());
@@ -52,4 +40,34 @@ export function bindSiteModels(channel: ModelChannel): ModelChannel {
             }),
         })),
     };
+}
+
+export type VideoPreset = { videoSize: string; videoSeconds: string; vquality: string };
+
+// Apply only when selecting a model. Keep compatible choices, and still validate at submission.
+export function siteVideoPreset(name: string, current: VideoPreset): VideoPreset | undefined {
+    if (!isLingyuVideo(name)) return;
+    const model = name.toLowerCase();
+    let { videoSeconds, vquality } = current;
+    let ratio = inferVideoRatio(current.videoSize);
+    const seconds = Number(videoSeconds);
+    if (model.includes("minimax-h3-2k")) {
+        vquality = "1440";
+        if (seconds < 5 || seconds > 15) videoSeconds = "6";
+        if (!["16:9", "1:1", "9:16"].includes(ratio)) ratio = "16:9";
+    } else if (model === "minimax-h3-15s") {
+        videoSeconds = "15";
+        ratio = "16:9";
+        vquality = "720";
+    } else if (model.startsWith("muse-")) {
+        vquality = "720";
+        if (![5, 10, 15, 20, 30, 40, 50, 60].includes(seconds)) videoSeconds = "10";
+        if (!["16:9", "1:1", "9:16"].includes(ratio)) ratio = "16:9";
+    } else {
+        if (model === "seedance2.5-480s") vquality = "480";
+        else if (!["480", "720", "1080"].includes(vquality) || /720|seedance-2.0-mini/.test(model)) vquality = "720";
+        if (model === "dreamina-seedance-2.0-mini" && (seconds < 4 || seconds > 15)) videoSeconds = "6";
+    }
+    const videoSize = vquality === current.vquality && ratio === inferVideoRatio(current.videoSize) ? current.videoSize : computeVideoSize(vquality, ratio);
+    return { vquality, videoSize, videoSeconds };
 }

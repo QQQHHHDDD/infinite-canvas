@@ -6,9 +6,10 @@ import { nanoid } from "nanoid";
 import { toast } from "sonner";
 
 import { createSettingsWriter } from "@workbench/utils/settings-writer";
+import { network } from "@workbench/services/network/runtime";
 import { channels } from "@workbench/services/channels/runtime";
 import { defaultCallScriptId } from "@workbench/lib/model-utils";
-import { bindSiteModels } from "@workbench/lib/lingyu-video";
+import { bindSiteModels, siteVideoPreset } from "@workbench/lib/lingyu-video";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { listCallScripts } from "./use-call-script-store";
@@ -164,6 +165,7 @@ export function getModelConfigIssue(config: AiConfig, value: string, scripts: Ca
     else if (script.capability !== model.capability) reason = "scriptCapabilityMismatch";
     else if (!script.source) reason = "scriptEmpty";
     else return null;
+    if (network?.kind === "browser") return { message: value ? "这个模型或分组已不可用，请在创作区重新选择。" : "该类型暂无可用模型，请检查分组权限。", channelId: channel?.id, groupId: group?.id };
     return { message: ({ "modelRequired": "尚未选择模型，请关闭设置，在生成面板选择模型后重新发送。", "groupUnavailable": `模型「${name}」原来使用的渠道或分组已不存在，请在生成面板重新选择。`, "modelUnavailable": `当前分组无法确定模型「${name}」，请添加该模型，或在生成面板重新选择对应分组的模型。`, "baseUrlRequired": `渠道「${channel?.name}」未填写服务地址，请编辑该渠道并填写服务地址。`, "apiKeyRequired": `分组「${group?.name}」未填写密钥，请编辑该分组并填写 API Key。`, "scriptRequired": `模型「${name}」尚未选择调用方式，请在渠道设置中选择。`, "scriptUnavailable": `模型「${name}」所选调用方式已被删除或不可用，请在渠道设置中重新选择。`, "scriptCapabilityMismatch": `模型「${name}」所选调用方式与模型用途不匹配，请在渠道设置中重新选择。`, "scriptEmpty": `模型「${name}」所选调用方式没有内容，请重新选择或补全调用脚本。` } as Record<string, string>)[reason], channelId: channel?.id, groupId: group?.id };
 }
 
@@ -175,7 +177,11 @@ export const useConfigStore = create<ConfigStore>()(persist(
         configModel: null,
         autoFetchGroupId: null,
         shouldPromptContinue: false,
-        updateConfig: (key, value) => set((state) => ({ config: { ...state.config, [key]: value } })),
+        updateConfig: (key, value) => set(({ config }) => {
+            const defaults = network?.kind === "browser" && key === "videoModel" && typeof value === "string"
+                ? siteVideoPreset(modelOptionName(value), config) : undefined;
+            return { config: { ...config, ...defaults, [key]: value } };
+        }),
         isAiConfigReady: (config, model) => !getModelConfigIssue(config, model),
         openConfigDialog: (shouldPromptContinue = false, tab = "builtin:channels", configModel: string | null = null) => set({ isConfigOpen: true, shouldPromptContinue, configSelection: { tab }, configModel }),
         setConfigDialogOpen: (isConfigOpen) => set({ isConfigOpen, configModel: null }),
@@ -257,7 +263,8 @@ export function resolveModelRequestConfig(config: AiConfig, value: string, reque
         groupId: group.id,
         model: model!.name,
         baseUrl: channel.baseUrl,
-        apiKey: group.apiKey,
+        // Built-in protocols require a non-empty credential. The site replaces the header in its own frame.
+        apiKey: network?.kind === "browser" ? "lingyu-managed" : group.apiKey,
         systemPrompt: config.systemPrompt,
         reasoningEffort: config.reasoningEffort,
         scriptId,
@@ -283,7 +290,28 @@ export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) 
     }
 });
 
+export async function refreshSiteGroups() {
+    const next = await channels.load();
+    if (!next || next[0]?.id !== useConfigStore.getState().config.channels[0]?.id) throw new Error("账号已切换，请刷新画布。");
+    useConfigStore.setState(({ config }) => ({ config: withChannels(config, next.map(createModelChannel)) }));
+    return "可用分组已更新";
+}
+
 export async function loadChannelConfig(initialChannels = defaultConfig.channels) {
+    if (network?.kind === "browser") {
+        const storageKey = initialChannels[0].id + ":selections:";
+        const fields = ["imageModel", "videoModel", "audioModel", "textModel"] as const;
+        const preferences = Object.fromEntries(fields.map(key => [key, localStorage.getItem(storageKey + key) || ""]));
+        useConfigStore.setState(({ config }) => ({
+            config: withChannels({ ...config, ...preferences, model: "", proxyEnabled: false, baseUrl: "", apiKey: "" }, initialChannels.map(createModelChannel)),
+        }));
+        useConfigStore.subscribe(({ config }, previous) => {
+            for (const field of fields) {
+                if (config[field] !== previous.config[field]) localStorage.setItem(storageKey + field, config[field]);
+            }
+        });
+        return;
+    }
     const saved = await channels.load();
     const initial = saved === null ? await channels.save(initialChannels) : saved;
     useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
@@ -324,6 +352,7 @@ export async function importChannelKey(baseUrl: string, apiKey: string | null, g
 }
 
 export function updateChannels(value: ModelChannel[]) {
+    if (network?.kind === "browser") throw new Error("灵屿分组由主站管理。");
     value = value.map(createModelChannel);
     useConfigStore.setState((state) => ({ config: withChannels(state.config, value) }));
     return channelWrites.save(value);
@@ -335,11 +364,13 @@ function withChannels(config: AiConfig, channels: ModelChannel[]): AiConfig {
         channels,
         models: modelOptionsFromChannels(channels),
     };
+    const videoModel = pickDefaultModel(next, "video", config.videoModel);
     return {
         ...next,
+        ...(network?.kind === "browser" ? siteVideoPreset(modelOptionName(videoModel), config) : undefined),
         generationOptions: normalizeGenerationOptions(config.generationOptions),
         imageModel: pickDefaultModel(next, "image", config.imageModel),
-        videoModel: pickDefaultModel(next, "video", config.videoModel),
+        videoModel,
         textModel: pickDefaultModel(next, "text", config.textModel),
         audioModel: pickDefaultModel(next, "audio", config.audioModel),
     };

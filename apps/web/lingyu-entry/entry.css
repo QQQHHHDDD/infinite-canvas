@@ -1,0 +1,13 @@
+body { margin: 0; background: #f5fafb; color: #123148; font: 14px/1.65 system-ui, sans-serif; }
+iframe { display: block; width: 100%; height: 100dvh; border: 0; }
+dialog { width: min(372px, 85vw); padding: 24px; border: 1px solid #78989d33; border-radius: 18px; color: inherit; background: white; box-shadow: 0 12px 55px #07314022; }
+dialog::backdrop { background: #0f2d404f; backdrop-filter: blur(4px); }
+h2 { margin: 0; font-size: 18px; }
+p { margin: 12px 0 20px; opacity: .85; }
+select, button { color: inherit; padding: 7px 16px; font: inherit; border: 1px solid #78989d55; border-radius: 9px; background: transparent; cursor: pointer; }
+select { width: 100%; margin-bottom: 16px; }
+div { display: flex; gap: 10px; justify-content: end; }
+button[value=ok] { background: #007f76; border-color: transparent; color: white; }
+:focus-visible { outline: 2px solid #14b8a6; outline-offset: 2px; }
+.dark { color-scheme: dark; background: #0b151a; color: #e1f5f3; }
+.dark dialog { background: #18292e; }

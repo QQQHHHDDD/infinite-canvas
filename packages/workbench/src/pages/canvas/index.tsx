@@ -4,6 +4,7 @@ import { Button } from "@infinite-canvas/plugin-sdk/ui/button";
 import { Download, FileUp, LoaderCircle, Plus } from "lucide-react";
 import { toast } from "sonner";
 
+import { network } from "@workbench/services/network/runtime";
 import { ArchivePublishError, importProjectArchive } from "@workbench/lib/canvas/work-archive";
 import { CanvasDeleteProjectsDialog } from "@workbench/components/canvas/canvas-delete-projects-dialog";
 import { CanvasProjectCard } from "@workbench/components/canvas/canvas-project-card";
@@ -14,6 +15,8 @@ import { useCanvasProjectActions } from "@workbench/hooks/use-canvas-project-act
 import type { ScopeBinding } from "@infinite-canvas/plugin-sdk/runtime";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import "./canvas-library.css";
+
+const canvasName = network.kind === "browser" ? "灵屿画布" : "无限画布";
 
 export default function CanvasPage() {
     const exportProjects = useProjectExport();
@@ -35,7 +38,7 @@ export default function CanvasPage() {
     const createAndEnter = useCallback(async () => {
         if (!scope || scope.signal.aborted) return;
         const query = agentQuery;
-        const id = await createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
+        const id = await createProject(`${canvasName} ${useCanvasStore.getState().projects.length + 1}`);
         if (id && !scope.signal.aborted) navigate(`/canvas/${id}${query}`);
     }, [agentQuery, createProject, navigate, scope]);
     const importCanvas = async (file?: File) => {
@@ -57,7 +60,7 @@ export default function CanvasPage() {
         const query = agentQuery;
         void Promise.resolve().then(async () => {
             if (scope.signal.aborted) return;
-            const id = recent ?? await createProject(`无限画布 ${useCanvasStore.getState().projects.length + 1}`);
+            const id = recent ?? await createProject(`${canvasName} ${useCanvasStore.getState().projects.length + 1}`);
             if (scope.signal.aborted) return;
             if (id) navigate(`/canvas/${id}${query}`);
             else setFailedAutoScope(scope);
@@ -72,7 +75,7 @@ export default function CanvasPage() {
                 <header className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200 pb-6 dark:border-stone-800">
                     <div>
                         <p className="text-xs text-stone-500">画布库</p>
-                        <h1 className="mt-3 text-3xl font-semibold">无限画布</h1>
+                        <h1 className="mt-3 text-3xl font-semibold">{canvasName}</h1>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         {selectedIds.length ? (

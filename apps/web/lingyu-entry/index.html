@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>灵屿画布</title>
+    <link rel="stylesheet" href="./entry.css">
+</head>
+<body>
+    <iframe title="灵屿画布" allow="clipboard-read; clipboard-write; fullscreen" referrerpolicy="no-referrer"></iframe>
+    <dialog aria-labelledby="title">
+        <form method="dialog">
+            <h2 id="title"></h2>
+            <p id="note"></p>
+            <select aria-label="选择已有授权"></select>
+            <div><button value="cancel" autofocus>取消</button><button value="ok"></button></div>
+        </form>
+    </dialog>
+    <script type="module" src="./entry.js"></script>
+</body>
+</html>

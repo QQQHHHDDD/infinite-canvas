@@ -6,6 +6,7 @@ import { DOCS_URL } from "@workbench/constant/env";
 import { canvasThemes } from "@workbench/lib/canvas-theme";
 import { hostActions } from "@workbench/lib/canvas/host-actions";
 import { builtinPlugin } from "@workbench/lib/plugins/registry";
+import { network } from "@workbench/services/network/runtime";
 import { useConfigStore } from "@workbench/stores/use-config-store";
 import { useAgentStore } from "@workbench/stores/use-agent-store";
 import { useThemeStore } from "@workbench/stores/use-theme-store";
@@ -28,7 +29,7 @@ export function registerBuiltinApplicationActions() {
                 const themeTitle = theme === "dark" ? "切换到浅色主题" : "切换到深色主题";
                 const canvasScope = target.canvasScope;
                 return [
-                    { id: "builtin:docs", type: "external", title: "文档", icon: <BookOpen className="size-4" />, href: DOCS_URL },
+                    { id: "builtin:docs", hidden: network.kind === "browser", type: "external", title: "文档", icon: <BookOpen className="size-4" />, href: DOCS_URL },
                     { id: "builtin:config", type: "action", title: "配置", icon: <Settings2 className="size-4" />, hidden: !target.showConfig, run: () => {
                         ctx.scope.signal.throwIfAborted();
                         useConfigStore.getState().openConfigDialog(false);
@@ -37,8 +38,8 @@ export function registerBuiltinApplicationActions() {
                         ctx.scope.signal.throwIfAborted();
                         useThemeStore.getState().setTheme(next);
                     }} className={applicationActionClassName} style={style} aria-label={themeTitle} title={themeTitle} /> },
-                    { id: "builtin:version", type: "content", title: "查看版本更新", content: <VersionReleaseModal style={style} /> },
-                    { id: "builtin:github", type: "content", title: "GitHub", content: <GitHubLink className="size-7 bg-transparent text-base hover:bg-transparent dark:hover:bg-transparent" style={style} /> },
+                    { id: "builtin:version", hidden: network.kind === "browser", type: "content", title: "查看版本更新", content: <VersionReleaseModal style={style} /> },
+                    { id: "builtin:github", hidden: network.kind === "browser", type: "content", title: "GitHub", content: <GitHubLink className="size-7 bg-transparent text-base hover:bg-transparent dark:hover:bg-transparent" style={style} /> },
                     ...items,
                     ...(canvasScope ? [
                         { id: "builtin:shortcuts", type: "action" as const, title: "快捷键", icon: <Keyboard className="size-4" />, run: () => hostActions.canvasOpenShortcuts(undefined, ctx.signal) },

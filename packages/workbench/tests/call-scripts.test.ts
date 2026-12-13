@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lexer, walkTokens } from "marked";
 import { builtinCallScripts } from "@infinite-canvas/model-runtime/call-scripts/builtin";
-import { defaultSiteChannel } from "../src/lib/lingyu-video";
+import { modelNames } from "../src/lib/lingyu-video";
 import type { CallScript } from "@infinite-canvas/shared/models";
 
 // 只运行真实脚本 main；网络、流事件与素材转换使用固定样例，不需要账号。
@@ -888,7 +888,7 @@ for (const response of [{ status: "expired" }, { status: "done", video: { url: v
 
 const lingyuEndpoint = root + "/v1/videos";
 const lingyuCases: Case[] = [];
-for (const { name: model } of defaultSiteChannel.groups[0].models) {
+for (const model of modelNames) {
     const input: Input = { model };
     const prompt = "测试提示词";
     const response = { id: "task", request_id: "request" };
