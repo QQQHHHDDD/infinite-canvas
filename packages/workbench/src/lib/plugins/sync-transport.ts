@@ -26,7 +26,7 @@ function connectionOperation(config: SyncConnectionConfig, scope: PluginScope) {
     if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || directory.some(blockedPath)) throw new PluginError("PLUGIN_INVALID");
     const base = url.href.replace(/\/+$/, "");
     const common = { url: config.url, directory, values: Object.freeze({ ...config.values }), signal: scope.signal };
-    async function send(path: readonly string[], init: RequestInit, probe: boolean) {
+    const send = async (path: readonly string[], init: RequestInit, probe: boolean) => {
         scope.assertActive();
         const method = (init.method ?? "GET").toUpperCase();
         const inside = directory.every((part, index) => part === path[index]);
@@ -54,7 +54,7 @@ function connectionOperation(config: SyncConnectionConfig, scope: PluginScope) {
             return new Response(null, { status: response.status });
         }
         return response;
-    }
+    };
     const probe: SyncTransportProbe = { ...common, probe: (path, method, headers, signal) => scope.track(async () => {
         const response = await send(path, { method, headers, signal }, true);
         await response.body?.cancel();

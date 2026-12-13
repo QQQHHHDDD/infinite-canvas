@@ -80,7 +80,7 @@ export async function readGenerationRecords<T extends RecordStatus>(kind: "image
     return records.sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export async function readWorkbenchStatus(kind: "image" | "video" | "audio", recordId?: string, signal?: AbortSignal) {
+export async function readWorkbenchStatus<K extends "image" | "video" | "audio">(kind: K, recordId?: string, signal?: AbortSignal) {
     const collection = recordStore(kind);
     const records: RecordStatus[] = [];
     if (recordId) {
