@@ -7,16 +7,55 @@
         <link rel="icon" href="/logo.svg" />
         <title>无限画布</title>
         <script>
-            try {
-                var s = JSON.parse(localStorage.getItem("infinite-canvas:theme_store") || "{}");
-                var t = s.state && s.state.theme === "light" ? "light" : "dark";
-                document.documentElement.classList.toggle("dark", t === "dark");
-                document.documentElement.style.colorScheme = t;
-            } catch (e) {}
+            (() => {
+                const params = new URLSearchParams(location.search);
+                const embedded = window.parent !== window || params.get("ui_mode") === "embedded";
+                let theme = embedded && params.get("theme") === "light" ? "light" : "dark";
+                try {
+                    const saved = JSON.parse(localStorage.getItem("infinite-canvas-v1:theme_store") || "null")?.state?.baseTheme;
+                    if (saved === "light" || saved === "dark") theme = saved;
+                } catch {}
+                const root = document.documentElement;
+                root.dataset.startupTheme = theme;
+                root.classList.toggle("dark", theme === "dark");
+                root.style.colorScheme = theme;
+            })();
         </script>
+        <style>
+            #canvas-startup {
+                position: fixed;
+                inset: 0;
+                display: grid;
+                place-content: center;
+                justify-items: center;
+                gap: 14px;
+                background: radial-gradient(ellipse 240px 160px at center, #14b8a60d, transparent), #fff;
+                color: #526379;
+                font: 500 14px/1.5 system-ui, sans-serif;
+                letter-spacing: .05em;
+            }
+            .dark #canvas-startup { background-color: #0a0a0a; color: #b8c8d6; }
+            #canvas-startup svg { color: #0d9488; }
+            .dark #canvas-startup svg { color: #2dd4bf; }
+            @media (prefers-reduced-motion: no-preference) {
+                #canvas-startup path { animation: layer-lift 1.5s ease-in-out infinite; }
+                #canvas-startup path:nth-child(2) { animation-delay: -.12s; }
+                #canvas-startup path:last-child { animation-delay: -.24s; }
+            }
+            @keyframes layer-lift { 0%, 70%, 100% { transform: none; } 35% { transform: translateY(-5px); } }
+        </style>
     </head>
     <body class="bg-background text-foreground antialiased">
-        <div id="root"></div>
+        <div id="root">
+            <div id="canvas-startup" role="status">
+                <svg width="52" height="52" viewBox="0 0 52 52" fill="currentColor" aria-hidden="true">
+                    <path opacity=".25" d="M4 34 26 23 48 34 26 45Z"/>
+                    <path opacity=".54" d="M4 26 26 15 48 26 26 37Z"/>
+                    <path d="M4 18 26 7 48 18 26 29Z"/>
+                </svg>
+                正在加载画布
+            </div>
+        </div>
         <script src="/config.js"></script>
         <script type="module" src="/src/main.tsx"></script>
     </body>
