@@ -25,21 +25,27 @@ export function videoChannelFingerprint(config: AiConfig, model: string, token: 
 }
 
 export async function waitForVideoGenerationTask(config: AiConfig | (() => Promise<AiConfig>), task: VideoGenerationTask, options?: ModelRequestOptions): Promise<VideoGenerationResult> {
-    for (let attempt = 0; attempt < 120; attempt += 1) {
+    // 将查询耗时计入等待上限。超时只暂停本轮查询，原任务仍可继续查询。
+    const deadline = performance.now() + 90 * 60 * 1000;
+    for (;;) {
         if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         const current = typeof config === "function" ? await config() : config;
         options?.signal?.throwIfAborted();
         const state = await pollVideoGenerationTask(current, task, options);
         if (state.status === "completed") return state.result;
         if (state.status === "failed") {
-            const error = new Error(state.error);
+            const error = new Error(state.error || "上游视频任务失败");
             error.name = "VideoTaskFailed";
             throw error;
         }
-        if (attempt === 119) break;
-        await delay(2500, options?.signal);
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) {
+            const error = new Error("已等待 90 分钟，原任务已保留。可点击“查询原任务”继续等待，无需重新生成。");
+            error.name = "VideoTaskWaitTimeout";
+            throw error;
+        }
+        await delay(Math.min(10_000, remaining), options?.signal);
     }
-    throw new Error("视频生成超时，请稍后重试");
 }
 
 export function isVideoTaskFailed(error: unknown) {
@@ -128,14 +134,14 @@ function delay(ms: number, signal?: AbortSignal) {
             reject(new DOMException("Aborted", "AbortError"));
             return;
         }
-        const timer = setTimeout(resolve, ms);
-        signal?.addEventListener(
-            "abort",
-            () => {
-                clearTimeout(timer);
-                reject(new DOMException("Aborted", "AbortError"));
-            },
-            { once: true },
-        );
+        const timer = setTimeout(() => {
+            signal?.removeEventListener("abort", abort);
+            resolve();
+        }, ms);
+        function abort() {
+            clearTimeout(timer);
+            reject(new DOMException("Aborted", "AbortError"));
+        }
+        signal?.addEventListener("abort", abort, { once: true });
     });
 }
