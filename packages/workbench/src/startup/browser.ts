@@ -1,4 +1,5 @@
 import { initializePlugins } from "../services/plugins/runtime";
+import { defaultSiteChannel } from "../lib/lingyu-video";
 import { createBrowserStorage } from "../services/storage/browser";
 import { prepareBrowserStorage } from "../services/storage/browser-stores";
 import { initializeStorage } from "../services/storage/runtime";
@@ -34,7 +35,7 @@ export async function startBrowser() {
     ]);
     initializeNetwork(createBrowserNetwork());
     initializeChannels(createBrowserChannels());
-    await loadChannelConfig();
+    await loadChannelConfig([defaultSiteChannel]);
     initializeModels(createBrowserModels());
     initializePlugins(createBrowserPlugins());
 }

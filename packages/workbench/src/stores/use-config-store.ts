@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { createSettingsWriter } from "@workbench/utils/settings-writer";
 import { channels } from "@workbench/services/channels/runtime";
 import { defaultCallScriptId } from "@workbench/lib/model-utils";
+import { bindSiteModels } from "@workbench/lib/lingyu-video";
 import { defaultGenerationOptions, normalizeGenerationOptions, type GenerationOptions } from "@workbench/lib/generation-options";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
 import { listCallScripts } from "./use-call-script-store";
@@ -211,7 +212,7 @@ export function createModelGroup({ id = nanoid(), name = "新分组", apiKey = "
 }
 
 export function createModelChannel({ id = nanoid(), name = "新渠道", baseUrl = "", groups = [] }: Partial<ModelChannel> = {}): ModelChannel {
-    return { id, name, baseUrl, groups: groups.map(createModelGroup) };
+    return bindSiteModels({ id, name, baseUrl, groups: groups.map(createModelGroup) });
 }
 
 export function encodeGroupModel(groupId: string, model: string) {
@@ -282,9 +283,9 @@ export const channelWrites = createSettingsWriter(async (value: ModelChannel[]) 
     }
 });
 
-export async function loadChannelConfig() {
+export async function loadChannelConfig(initialChannels = defaultConfig.channels) {
     const saved = await channels.load();
-    const initial = saved === null ? await channels.save(defaultConfig.channels) : saved;
+    const initial = saved === null ? await channels.save(initialChannels) : saved;
     useConfigStore.setState((state) => ({ config: withChannels(state.config, initial.map(createModelChannel)) }));
     void importChannelFromUrl();
 }

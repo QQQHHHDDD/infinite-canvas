@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lexer, walkTokens } from "marked";
 import { builtinCallScripts } from "@infinite-canvas/model-runtime/call-scripts/builtin";
+import { defaultSiteChannel } from "../src/lib/lingyu-video";
 import type { CallScript } from "@infinite-canvas/shared/models";
 
 // 只运行真实脚本 main；网络、流事件与素材转换使用固定样例，不需要账号。
@@ -884,6 +885,66 @@ for (const response of [{ status: "expired" }, { status: "done", video: { url: v
         result: { status: "failed" },
     });
 }
+
+const lingyuEndpoint = root + "/v1/videos";
+const lingyuCases: Case[] = [];
+for (const { name: model } of defaultSiteChannel.groups[0].models) {
+    const input: Input = { model };
+    const prompt = "测试提示词";
+    const response = { id: "task", request_id: "request" };
+    let data: unknown;
+    if (model.startsWith("grok-")) {
+        data = { model, prompt, duration: 6, aspect_ratio: "16:9", resolution: "720p" };
+    } else if (model === "MiniMax-H3-15S") {
+        input.options = { seconds: "15" };
+        data = { model, prompt, seconds: "15", ratio: "16:9", metadata: { ratio: "16:9" } };
+    } else if (model === "MiniMax-H3-2K-武庚纪") {
+        input.options = { resolution: "1440p" };
+        data = { model, prompt, seconds: "6", ratio: "16:9", metadata: { ratio: "16:9" }, aspect_ratio: "16:9", resolution: "2k" };
+    } else if (model === "Muse-Video-720-10S") {
+        input.options = { seconds: "10" };
+        data = { model, prompt, duration: 10, ratio: "16:9", resolution: "720p", generation_mode: "text" };
+    } else if (model === "dreamina-seedance-2.0-mini") {
+        data = { model, prompt, seconds: 6, resolution: "720p", aspect_ratio: "16:9", metadata: { content: [] } };
+    } else {
+        data = [
+            ["model", model], ["prompt", prompt], ["seconds", "6"], ["size", "1280x720"], ["ratio", "16:9"],
+            ["resolution_name", "720p"], ["generate_audio", "true"], ["watermark", "false"], ["mode", "frames"],
+        ];
+    }
+    lingyuCases.push({
+        name: model,
+        input,
+        steps: [{ method: "post", url: lingyuEndpoint, headers: bearer, data, response }],
+        result: { id: model.startsWith("grok-") ? "request" : "task" },
+    });
+}
+const lingyuQuery = { method: "get", url: lingyuEndpoint + "/task%2F1", headers: bearer };
+const mp4 = new Blob(["0000ftypisom"], { type: "video/mp4" });
+lingyuCases.push({
+    name: "固定时长不符时不提交任务",
+    input: { model: "MiniMax-H3-15S" },
+    steps: [], error: /要求 15 秒/,
+}, {
+    name: "查询进行中的原任务",
+    input: { taskId: "task/1" },
+    steps: [{ ...lingyuQuery, response: { data: { status: "running" } } }],
+    result: { status: "pending" },
+}, {
+    name: "上游明确拒绝时结束等待",
+    input: { taskId: "task/1" },
+    steps: [{ ...lingyuQuery, response: { status: "rejected", message: "拒绝生成" } }],
+    result: { status: "failed", message: "拒绝生成" },
+}, {
+    name: "任务完成后只从渠道下载成片",
+    input: { taskId: "task/1" },
+    steps: [
+        { ...lingyuQuery, response: { video: { url: videoUrl } } },
+        { ...lingyuQuery, url: lingyuQuery.url + "/content", responseType: "blob", response: mp4 },
+    ],
+    result: { status: "completed", result: mp4 },
+});
+fixtures.push({ id: "lingyu-site-video-v1", cases: lingyuCases });
 
 test("每个内置脚本都有独立输入输出样例，且 ID 不重复", () => {
     const actual = builtinCallScripts.map((script) => script.id).sort();
