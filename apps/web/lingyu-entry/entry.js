@@ -113,6 +113,50 @@ async function authorize(group, token, signal, task, manual) {
 const createPath = /^\/v1\/(?:images\/(?:generations|edits)|videos(?:\/generations)?|audio\/speech|responses|chat\/completions|messages)$/;
 const geminiPath = /^\/v1beta\/models\/[^/]+:(?:generateContent|streamGenerateContent)$/;
 const videoPath = /^\/v1\/videos\/([\w.-]+)(?:\/content)?$/;
+const videoOutputs = new Map();
+
+// 站内记录使用独立编号。按 Sub2API 的成片标识匹配，不按提交时间猜测，也不请求外部地址。
+function videoIdentity(record, taskId) {
+    const raw = record?.video?.url || record?.content?.video_url || record?.metadata?.url || record?.video_url || record?.url;
+    if (typeof raw !== "string" || !URL.canParse(raw)) return;
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password || url.pathname.endsWith("/videos/" + taskId + "/content")) return;
+    for (const name of [...url.searchParams.keys()]) {
+        if (/^(x-amz-|x-goog-|(?:sig|signature|token|expires|policy|key-pair-id)$)/i.test(name)) url.searchParams.delete(name);
+    }
+    url.searchParams.sort();
+    const query = url.searchParams.toString().replaceAll("%7E", "~").replaceAll("*", "%2A");
+    return url.hostname + url.pathname + "?" + query;
+}
+
+async function historyVideo(identity, keyId, model, token, signal) {
+    const params = new URLSearchParams({ api_key_id: keyId, model, refresh: "1", page_size: "100" });
+    let path;
+    for (let page = 1; ; page++) {
+        params.set("page", page);
+        const { items, pages } = await api("video-tasks?" + params, token, { signal });
+        for (const task of items) {
+            if (task.api_key_id !== keyId || task.model !== model || task.status !== "completed" ||
+                !/^[a-f0-9-]{36}$/.test(task.id) || task.outputs?.length !== 1) continue;
+            const bytes = new TextEncoder().encode(task.id + ":0:" + identity);
+            const hash = await crypto.subtle.digest("SHA-256", bytes);
+            const id = Array.from(new Uint8Array(hash, 0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
+            if (task.outputs[0].id !== id) continue;
+            if (path) return;
+            path = "/api/v1/video-tasks/" + task.id + "/outputs/" + id + "/content";
+        }
+        if (!items.length || !(page < pages)) break;
+    }
+    signal.throwIfAborted();
+    if (!path || session() !== token) return;
+    const reply = await fetch(path, {
+        signal, cache: "no-store", redirect: "error", credentials: "omit",
+        headers: { Authorization: "Bearer " + token, Accept: "video/*" },
+    });
+    if (reply.status === 401) throw new Error(signedOut);
+    if (reply.ok && reply.headers.get("Content-Type")?.startsWith("video/")) return reply;
+    await reply.body?.cancel();
+}
 
 async function groupAccess(group, token, signal, task, manual = false) {
     const user = await api("auth/me", token, { signal });
@@ -145,7 +189,29 @@ async function modelRequest(data, token, signal) {
     if (isGemini) headers.set("x-goog-api-key", key.key);
     if (data.accept) headers.set("Accept", data.accept);
     const endpoint = url.pathname + (isGemini && url.searchParams.get("alt") === "sse" ? "?alt=sse" : "");
+    const download = query && endpoint.endsWith("/content");
+    const taskKey = query && key.id + ":" + query[1];
+    if (download && videoOutputs.has(taskKey)) {
+        const identity = videoOutputs.get(taskKey);
+        videoOutputs.delete(taskKey);
+        // 有直链的任务优先走站内成片接口；无匹配或读取失败时仍可走原下载接口。
+        const video = await historyVideo(identity, key.id, model, token, signal).catch(error => {
+            if (error.message === signedOut) throw error;
+        });
+        signal.throwIfAborted();
+        if (session() !== token) throw new Error(signedOut);
+        if (video) return video;
+    }
     const reply = await fetch(endpoint, { method, body, headers, signal, credentials: "omit", redirect: "error" });
+    if (query && !download && reply.ok) {
+        const result = await reply.clone().json().catch(() => null);
+        const record = result?.data || result;
+        videoOutputs.delete(taskKey);
+        if (["completed", "done", "succeeded"].includes(String(record?.status).toLowerCase())) {
+            const identity = videoIdentity(record, query[1]);
+            if (identity) videoOutputs.set(taskKey, identity);
+        }
+    }
     if (!query && reply.ok && url.pathname.startsWith("/v1/videos")) {
         const result = await reply.clone().json();
         const record = result.data || result;
@@ -174,6 +240,7 @@ window.addEventListener("message", async (event) => {
             const type = reply.headers.get("Content-Type") || "";
             const stream = type.includes("text/event-stream") && reply.body;
             const body = stream || await reply.blob();
+            if (session() !== token) throw new Error(signedOut);
             port.postMessage({ data: { status: reply.status, type, body } }, stream ? [stream] : []);
         }
     } catch (error) {
