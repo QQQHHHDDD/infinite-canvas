@@ -416,6 +416,7 @@ export default function CreatePage() {
     };
 
     const actions: CreateEntryActions = {
+        videoProgress: generation.videoProgress,
         signal: pageSignal.current.signal,
         onPreviewImage: (image, images = [image]) => {
             // 预览覆盖当前会话的全部生成图片，单张结果也能继续看上一张或下一张。

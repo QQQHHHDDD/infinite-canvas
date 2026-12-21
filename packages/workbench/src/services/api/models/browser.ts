@@ -83,7 +83,7 @@ export function createBrowserModels(): ModelAdapter {
             }
         },
         async queryVideoTask({ call, taskId }, options) {
-            const state = await executeModel({ ...browserRun(call, options), action: "video-query", taskId }, createBrowserScriptHost(options?.signal, call));
+            const state = await executeModel({ ...browserRun(call, options), action: "video-query", taskId }, createBrowserScriptHost(options?.signal, call, options?.onVideoDownload));
             return state.status === "failed" ? { status: "failed", error: state.message ?? modelErrorMessages.MODEL_TASK_FAILED } : state;
         },
     });

@@ -24,7 +24,9 @@ export function videoChannelFingerprint(config: AiConfig, model: string, token: 
     return modelConnectionFingerprint(token, target.channel, target.group);
 }
 
-export async function waitForVideoGenerationTask(config: AiConfig | (() => Promise<AiConfig>), task: VideoGenerationTask, options?: ModelRequestOptions): Promise<VideoGenerationResult> {
+type VideoWaitOptions = ModelRequestOptions & { onPollWait?: (queryNow?: () => void) => void };
+
+export async function waitForVideoGenerationTask(config: AiConfig | (() => Promise<AiConfig>), task: VideoGenerationTask, options?: VideoWaitOptions): Promise<VideoGenerationResult> {
     // 将查询耗时计入等待上限。超时只暂停本轮查询，原任务仍可继续查询。
     const deadline = performance.now() + 90 * 60 * 1000;
     for (;;) {
@@ -44,7 +46,8 @@ export async function waitForVideoGenerationTask(config: AiConfig | (() => Promi
             error.name = "VideoTaskWaitTimeout";
             throw error;
         }
-        await delay(Math.min(10_000, remaining), options?.signal);
+        await delay(Math.min(10_000, remaining), options?.signal, options?.onPollWait);
+        options?.onPollWait?.();
     }
 }
 
@@ -128,20 +131,24 @@ function normalizeVideoResolution(value: string) {
     return `${resolution}p`;
 }
 
-function delay(ms: number, signal?: AbortSignal) {
+function delay(ms: number, signal?: AbortSignal, onWait?: VideoWaitOptions["onPollWait"]) {
     return new Promise<void>((resolve, reject) => {
         if (signal?.aborted) {
             reject(new DOMException("Aborted", "AbortError"));
             return;
         }
-        const timer = setTimeout(() => {
+        const timer = setTimeout(resume, ms);
+        function resume() {
+            clearTimeout(timer);
             signal?.removeEventListener("abort", abort);
             resolve();
-        }, ms);
+        }
         function abort() {
             clearTimeout(timer);
             reject(new DOMException("Aborted", "AbortError"));
         }
         signal?.addEventListener("abort", abort, { once: true });
+        // 手动查询只唤醒当前轮询，不创建并发请求或重置等待期限。
+        onWait?.(resume);
     });
 }

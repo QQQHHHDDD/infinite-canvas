@@ -66,11 +66,12 @@ export async function siteChannels(): Promise<ModelChannel[]> {
 
 // Rebuild a Request so the browser serializes JSON, multipart references and boundaries identically.
 // Never forward headers containing authentication, cookies or a user-supplied destination.
-export function siteFetch(config: ModelExecutionConfig): typeof fetch {
+export function siteFetch(config: ModelExecutionConfig, onVideoDownload?: () => void): typeof fetch {
     return async (input, init) => {
         const request = new Request(input, init);
         const url = new URL(request.url);
         if (url.origin !== site || !config.groupId) throw new Error("仅支持灵屿站内模型。");
+        if (request.method === "GET" && url.pathname.endsWith("/content")) onVideoDownload?.();
         const { status, type, body } = await relay<{ status: number; type: string; body: Blob | ReadableStream }>("request", {
             group: config.groupId, model: config.model, path: url.pathname + url.search, method: request.method,
             type: request.headers.get("content-type") || "", accept: request.headers.get("accept"),

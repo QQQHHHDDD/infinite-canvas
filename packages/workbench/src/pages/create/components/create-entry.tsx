@@ -14,9 +14,11 @@ import { Shimmer } from "@workbench/components/ai-elements/shimmer";
 import { modelOptionName } from "@workbench/stores/use-config-store";
 import type { ReferenceImage } from "@workbench/types/image";
 import type { AudioLog, CreateLog, ImageLog, VideoLog } from "@workbench/services/create/logs";
+import type { VideoProgress } from "../use-create-generation";
 
 export type CreateEntryActions = {
     signal: AbortSignal;
+    videoProgress: Record<string, VideoProgress>;
     onPreviewImage: (image: StoredOutputImage, images?: StoredOutputImage[]) => void;
     onPreviewReference: (reference: ReferenceImage, references?: ReferenceImage[]) => void;
     onAddReference: (image: StoredOutputImage) => Promise<void>;
@@ -118,8 +120,22 @@ function ImageResult({ log, image, index, actions }: { log: ImageLog; image: Sto
 function VideoResults({ log, actions }: { log: VideoLog; actions: CreateEntryActions }) {
     if (log.video) return <VideoResult log={log} video={log.video} actions={actions} />;
     if (hasUnverifiedVideoTask(log)) return <div className="max-w-[480px] rounded-xl border p-4 text-sm text-muted-foreground">无法核实这项视频任务的原连接。请到提交时的渠道查看任务结果。</div>;
-    if (log.status === "pending" && !log.error) return <div className="max-w-[480px]"><PendingResult kind="video" /></div>;
-    if (log.status === "pending") return <div className="max-w-[480px]"><div className="grid aspect-video place-items-center rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">{log.error || "等待查询结果"}<Button className="mt-3" variant="outline" size="xs" onClick={() => actions.onWaitVideo(log)}>查询原任务</Button></div></div>;
+    if (log.status === "pending") {
+        const progress = actions.videoProgress[log.id];
+        const error = !progress && log.error;
+        const showQuery = progress ? log.task && progress.label === "正在生成" : log.task || log.taskId;
+        return (
+            <div className="flex aspect-video max-w-[480px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/50 p-5 text-center text-sm text-muted-foreground">
+                <div role="status">{error || <Shimmer className="text-sm">{`${progress?.label ?? "正在生成"}…`}</Shimmer>}</div>
+                {showQuery && (
+                    <Button variant="outline" size="xs" disabled={!!progress && !progress.queryNow}
+                        onClick={progress?.queryNow ?? (() => actions.onWaitVideo(log))}>
+                        查询原任务
+                    </Button>
+                )}
+            </div>
+        );
+    }
     return (
         <div className="max-w-[480px]">
             <ResultMessage tone="error" text={log.status === "interrupted" ? "页面已重新打开，无法确认这次生成的结果。" : log.error || "生成失败"} />
@@ -182,9 +198,9 @@ function ResultButton({ label, icon, busy, onClick }: { label: string; icon: Rea
     return <Button variant="outline" size="xs" className="min-w-0 text-[11px]" aria-busy={busy} onClick={onClick}>{busy ? <LoaderCircle className="size-3.5 animate-spin" /> : icon}<span className="truncate">{label}</span></Button>;
 }
 
-function PendingResult({ kind }: { kind: "image" | "video" | "audio" }) {
+function PendingResult({ kind }: { kind: "image" | "audio" }) {
     return (
-        <div className={cn("grid place-items-center rounded-xl border border-dashed bg-muted/50 text-sm text-muted-foreground", kind === "image" ? "aspect-square" : kind === "video" ? "aspect-video" : "h-24")}>
+        <div className={cn("grid place-items-center rounded-xl border border-dashed bg-muted/50 text-sm text-muted-foreground", kind === "image" ? "aspect-square" : "h-24")}>
             <Shimmer className="text-sm">正在生成…</Shimmer>
         </div>
     );

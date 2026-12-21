@@ -55,7 +55,7 @@ export async function runModelCall<T = unknown>(args: RunPluginArgs & { config: 
 }
 
 /** 浏览器读取素材、上传公开链接和识别本地代理的方式。 */
-export function createBrowserScriptHost(signal?: AbortSignal, config?: ModelExecutionConfig): ScriptHost {
+export function createBrowserScriptHost(signal?: AbortSignal, config?: ModelExecutionConfig, onVideoDownload?: () => void): ScriptHost {
     const toBlob = async (source: string | Blob) => {
         if (source instanceof Blob) return source;
         try {
@@ -69,7 +69,7 @@ export function createBrowserScriptHost(signal?: AbortSignal, config?: ModelExec
         }
     };
     return {
-        fetch: config && network.kind === "browser" ? siteFetch(config) : undefined,
+        fetch: config && network.kind === "browser" ? siteFetch(config, onVideoDownload) : undefined,
         mapUrl: network.url,
         toBlob,
         toDataUrl: async (source) => {

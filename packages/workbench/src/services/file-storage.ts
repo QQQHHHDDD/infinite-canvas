@@ -66,7 +66,12 @@ function readVideoMeta(url: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
     return new Promise<{ width: number; height: number; durationMs?: number; poster?: Blob }>((resolve, reject) => {
         const video = document.createElement("video");
+        // 浏览器可能始终不触发 loadedmetadata、seeked 或封面编码回调。
+        const timeout = setTimeout(() => done(), 5000);
+        let settled = false;
         const clear = () => {
+            settled = true;
+            clearTimeout(timeout);
             signal?.removeEventListener("abort", abort);
             video.onloadedmetadata = video.onseeked = video.onerror = null;
             video.removeAttribute("src");
@@ -74,6 +79,7 @@ function readVideoMeta(url: string, signal?: AbortSignal) {
         };
         const abort = () => { clear(); reject(signal!.reason); };
         const done = (poster?: Blob) => {
+            if (settled) return;
             const meta = { width: video.videoWidth || 1280, height: video.videoHeight || 720, durationMs: Number.isFinite(video.duration) ? Math.round(video.duration * 1000) : undefined };
             clear();
             resolve({ ...meta, poster });
@@ -94,7 +100,8 @@ function readVideoMeta(url: string, signal?: AbortSignal) {
         video.onloadedmetadata = () => {
             if (!video.videoWidth) return done();
             video.onseeked = capture;
-            video.currentTime = Math.min(0.1, (video.duration || 0.2) / 2);
+            try { video.currentTime = Math.min(0.1, (video.duration || 0.2) / 2); }
+            catch { done(); }
         };
         video.onerror = () => done();
         video.src = url;

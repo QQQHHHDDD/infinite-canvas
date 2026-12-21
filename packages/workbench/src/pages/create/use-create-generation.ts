@@ -29,6 +29,7 @@ type RecordsApi = {
 
 export type LogOptions = { prompt: string; sessionId: string; references: ReferenceImage[]; onStarted?: () => void; onLog?: (log: CreateLog) => void; overrides?: Partial<AiConfig> };
 type ImageOutcome = { image: ImageLog["images"][number] } | { error: string };
+export type VideoProgress = { label: "正在生成" | "正在下载" | "正在保存"; queryNow?: () => void };
 const savingVideoResults = new Set<string>();
 
 function applyImageOutcome(log: ImageLog, slotId: string, outcome: ImageOutcome, durationMs: number): ImageLog {
@@ -65,6 +66,7 @@ function normalizeResolution(value: string) {
 export function useCreateGeneration(records: RecordsApi, pageSignal: { current: AbortController }, config: AiConfig) {
     const openConfigDialog = useConfigStore((state) => state.openConfigDialog);
     const [runningSessions, setRunningSessions] = useState<Record<string, number>>({});
+    const [videoProgress, setVideoProgress] = useState<Record<string, VideoProgress>>({});
     const unconfirmed = useRef(new Map<string, VideoDelivery>());
     const generating = useRef(false);
     const activeVideoLogs = useRef(new Set<string>());
@@ -189,6 +191,9 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
         if ((!immediate && (signal.aborted || !(log.taskId && models.tasks || log.task))) || activeVideoLogs.current.has(log.id) || savingVideoResults.has(log.id)) return false;
         if (hasUnverifiedVideoTask(log)) return false;
         activeVideoLogs.current.add(log.id);
+        const progress = (label: VideoProgress["label"], queryNow?: () => void) =>
+            setVideoProgress((current) => ({ ...current, [log.id]: { label, queryNow } }));
+        progress("正在生成");
         startSession(log.sessionId || "");
         let received = false;
         try {
@@ -201,9 +206,14 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
                         const next = buildVideoConfig({ ...useConfigStore.getState().config, ...log.config }, log.task!.model);
                         if (await videoChannelFingerprint(next, log.task!.model, log.generationId) !== log.task!.channelFingerprint) throw new ModelExecutionError("MODEL_VIDEO_CONNECTION_CHANGED");
                         return next;
-                    }, log.task!, { signal }));
+                    }, log.task!, {
+                        signal,
+                        onPollWait: (queryNow) => progress("正在生成", queryNow),
+                        onVideoDownload: () => progress("正在下载"),
+                    }));
                 savingVideoResults.add(log.id);
                 received = true;
+                progress("正在保存");
                 delivery = makeVideoDelivery(log, { status: "success", video: await prepareVideoResult(log.generationId, result, log.createdAt) });
             } catch (error) {
                 if (signal.aborted && !received) return false;
@@ -232,6 +242,11 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
             return false;
         } finally {
             activeVideoLogs.current.delete(log.id);
+            setVideoProgress((current) => {
+                const next = { ...current };
+                delete next[log.id];
+                return next;
+            });
             if (received) savingVideoResults.delete(log.id);
             if (!signal.aborted) finishSession(log.sessionId || "");
         }
@@ -367,6 +382,7 @@ export function useCreateGeneration(records: RecordsApi, pageSignal: { current: 
 
     return {
         runningSessions,
+        videoProgress,
         generateImage,
         generateVideo,
         generateAudio,
