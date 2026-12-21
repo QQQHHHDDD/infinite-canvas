@@ -910,7 +910,7 @@ for (const model of modelNames) {
         data = { model, prompt, seconds: "15", ratio: "16:9", metadata: { ratio: "16:9" } };
     } else if (model.startsWith("MiniMax-H3-2K")) {
         input.options = { resolution: "1440p" };
-        data = { model, prompt, seconds: "6", ratio: "16:9", metadata: { ratio: "16:9" }, aspect_ratio: "16:9", resolution: "2k" };
+        data = { model, prompt, seconds: "6", ratio: "16:9", metadata: { ratio: "16:9" }, aspect_ratio: "16:9", resolution: "2k", generation_mode: "text" };
     } else if (/^muse[-_]video/i.test(model)) {
         input.options = { seconds: "10" };
         data = model === "Muse-Video-720-10S"
@@ -954,9 +954,63 @@ test("灵屿视频按系列绑定，保留原模型名和显式脚本", () => {
     assert.equal(siteVideoPreset("MiniMax-H3-15S-Pro", preset)?.videoSeconds, "15");
 });
 
+for (const model of ["dreamina-seedance-2.0", "dreamina-seedance-2.0-fast", "dreamina-seedance-2.5"]) {
+    lingyuCases.push({
+        name: model + " 多素材保留顺序与本地文件",
+        input: { model, images: [imageUrl, "blob:image"], videos: ["blob:video"], audios: [audioUrl], options: { mode: "reference" } },
+        steps: [{ method: "post", url: lingyuEndpoint, headers: bearer, response: { id: "task" },
+            data: { model, prompt: "测试提示词", seconds: 6, size: "1280x720", metadata: {
+                generate_audio: true, watermark: false, content: [
+                    { type: "input_image", image_url: imageUrl },
+                    { type: "input_image", image_url: imageData },
+                    { type: "input_video", video_url: videoData },
+                    { type: "input_audio", audio_url: audioUrl },
+                ],
+            } },
+        }],
+        result: { id: "task" },
+    });
+}
+
+const h3Model = "MiniMax-H3-2K-武庚纪";
+for (const [name, input, media] of [
+    ["首尾帧", { images: [imageUrl, lastImageUrl] }, { generation_mode: "reference", first_frame: imageUrl, last_frame: lastImageUrl }],
+    ["参考图", { images: [imageUrl], options: { mode: "reference" } }, { generation_mode: "reference", reference_images: [imageUrl] }],
+    ["混合参考", { images: [imageUrl], videos: [videoUrl], audios: [audioUrl] }, { generation_mode: "multimodal", reference_images: [imageUrl], reference_videos: [videoUrl], reference_audios: [audioUrl] }],
+] satisfies [string, Input, object][]) {
+    lingyuCases.push({
+        name: h3Model + " " + name,
+        input: { ...input, model: h3Model, options: { ...input.options, resolution: "1440p" } },
+        steps: [{ method: "post", url: lingyuEndpoint, headers: bearer, response: { id: "task" },
+            data: { model: h3Model, prompt: "测试提示词", seconds: "6", ratio: "16:9", aspect_ratio: "16:9", resolution: "2k", ...media,
+                metadata: { ratio: "16:9", content: input.images.map(url => ({ type: "image_url", image_url: { url } })) },
+            },
+        }],
+        result: { id: "task" },
+    });
+}
+
 const lingyuQuery = { method: "get", url: lingyuEndpoint + "/task%2F1", headers: bearer };
 const mp4 = new Blob(["0000ftypisom"], { type: "video/mp4" });
 lingyuCases.push({
+    name: "Seedance 首尾帧仍使用独立的表单文件",
+    input: { model: "dreamina-seedance-2.5", images: [imageUrl, lastImageUrl] },
+    steps: [{ method: "post", url: lingyuEndpoint, headers: bearer, response: { id: "task" }, data: [
+        ["model", "dreamina-seedance-2.5"], ["prompt", "测试提示词"], ["seconds", "6"], ["size", "1280x720"],
+        ["ratio", "16:9"], ["resolution_name", "720p"], ["generate_audio", "true"], ["watermark", "false"], ["mode", "frames"],
+        ["first_frame", { name: "image_1.png", type: "image/png", text: "image" }],
+        ["last_frame", { name: "image_2.png", type: "image/png", text: "image" }],
+    ] }],
+    result: { id: "task" },
+}, {
+    name: "MiniMax 15S 保留固定档位的参考图协议",
+    input: { model: "MiniMax-H3-15S", images: [imageUrl], options: { seconds: "15" } },
+    steps: [{ method: "post", url: lingyuEndpoint, headers: bearer, response: { id: "task" }, data: {
+        model: "MiniMax-H3-15S", prompt: "测试提示词", seconds: "15", ratio: "16:9", mode: "frames",
+        metadata: { ratio: "16:9", content: [{ type: "image_url", role: "first_frame", image_url: { url: imageUrl } }] },
+    } }],
+    result: { id: "task" },
+}, {
     name: "未知视频协议不会自动提交表单",
     input: { model: "unrelated-video" },
     steps: [], error: /尚未适配/,

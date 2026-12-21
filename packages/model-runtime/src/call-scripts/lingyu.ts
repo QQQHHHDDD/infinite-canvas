@@ -303,6 +303,9 @@ const hasMedia = images.length + videos.length + audios.length > 0;
 const reference = mode === "reference" ||
     images.length > 2 ||
     (!grok && (videos.length > 0 || audios.length > 0));
+const generationMode = !hasMedia
+    ? "text"
+    : videos.length || audios.length ? "multimodal" : "reference";
 
 async function inlineUrl(source) {
     if (typeof source === "string" && /^(?:https?:\/\/|data:)/i.test(source)) {
@@ -311,51 +314,64 @@ async function inlineUrl(source) {
     return await utils.toDataUrl(source);
 }
 
-async function mediaItem(type, source, role) {
+async function mediaItem(kind, source, role) {
+    const url = await inlineUrl(source);
+    const field = kind + "_url";
+    if (!h3 && reference) {
+        return {
+            type: "input_" + kind,
+            [field]: url,
+        };
+    }
     const item = {
-        type,
-        [type]: {
-            url: await inlineUrl(source),
-        },
+        type: field,
+        [field]: { url },
     };
-    if (role) {
+    if (h3) {
         item.role = role;
     }
     return item;
 }
 
-async function contentItems(includeRoles) {
+async function contentItems() {
     const content = [];
     for (const [index, source] of images.entries()) {
         const role = reference
             ? "reference_image"
             : index === 0 ? "first_frame" : "last_frame";
-        content.push(await mediaItem("image_url", source, includeRoles ? role : undefined));
+        content.push(await mediaItem("image", source, role));
     }
     for (const source of videos) {
-        content.push(await mediaItem("video_url", source, includeRoles ? "reference_video" : undefined));
+        content.push(await mediaItem("video", source, "reference_video"));
     }
     for (const source of audios) {
-        content.push(await mediaItem("audio_url", source, includeRoles ? "reference_audio" : undefined));
+        content.push(await mediaItem("audio", source, "reference_audio"));
     }
     return content;
 }
 
-async function appendFile(form, field, source, filename) {
+async function appendFrame(form, field, source, filename) {
     const blob = await utils.toBlob(source);
     const extensions = {
         "image/png": "png",
         "image/jpeg": "jpg",
         "image/webp": "webp",
-        "video/mp4": "mp4",
-        "video/webm": "webm",
-        "audio/mpeg": "mp3",
-        "audio/wav": "wav",
-        "audio/mp4": "m4a",
-        "audio/ogg": "ogg",
     };
     const extension = extensions[blob.type];
     form.append(field, blob, extension ? filename + "." + extension : filename);
+}
+
+async function publicUrls(inputs) {
+    const urls = [];
+    for (const source of inputs) {
+        // 本地素材使用画布配置的 S3 公开链接；未配置时由工具明确提示。
+        const url = new URL(await utils.toPublicUrl(source));
+        if (url.protocol !== "https:" || url.username || url.password) {
+            throw scriptError("参考素材需要可直接访问的 HTTPS 链接");
+        }
+        urls.push(url.href);
+    }
+    return urls;
 }
 
 let body;
@@ -386,7 +402,6 @@ if (h3) {
     if (images.length > 9 || videos.length > 3 || audios.length > 3) {
         throw scriptError("MiniMax-H3 最多支持 9 张图、3 段视频、3 段音频");
     }
-    const content = await contentItems(true);
     body = {
         model: name,
         prompt: textPrompt,
@@ -399,11 +414,27 @@ if (h3) {
     if (family === "h3twoK") {
         body.aspect_ratio = aspect;
         body.resolution = "2k";
-    }
-    // 15S 固定档由渠道决定实际分辨率，不发送画布的 size/resolution。
-    if (content.length) {
+        // frames 是画布的选项，通联通过首尾帧字段区分图片用途。
+        body.generation_mode = generationMode;
+        if (images.length) {
+            const urls = await publicUrls(images);
+            if (reference) {
+                body.reference_images = urls;
+            } else {
+                body.first_frame = urls[0];
+                if (urls[1]) body.last_frame = urls[1];
+            }
+            // 同一批图片仍交给站内网关做内容检查。
+            body.metadata.content = urls.map((url) => ({
+                type: "image_url",
+                image_url: { url },
+            }));
+        }
+        if (videos.length) body.reference_videos = await publicUrls(videos);
+        if (audios.length) body.reference_audios = await publicUrls(audios);
+    } else if (hasMedia) {
         body.mode = reference ? "reference" : "frames";
-        body.metadata.content = content;
+        body.metadata.content = await contentItems();
     }
 } else if (grok) {
     if (videos.length || audios.length) {
@@ -467,19 +498,6 @@ if (h3) {
     if (images.length > 8 || videos.length > 1 || audios.length > 1) {
         throw scriptError("Muse 最多支持 8 张图、1 段视频、1 段音频");
     }
-    async function publicUrls(inputs) {
-        const urls = [];
-        for (const source of inputs) {
-            // 本地素材使用画布配置的 S3 公开链接；未配置时由工具明确提示。
-            const url = await utils.toPublicUrl(source);
-            const parsed = new URL(url);
-            if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
-                throw scriptError("Muse 参考素材需要可直接访问的 HTTPS 链接");
-            }
-            urls.push(parsed.href);
-        }
-        return urls;
-    }
     // 基础接口只接受 aspect_ratio，规格型接口使用 ratio 和显式生成模式。
     body = { model: name, prompt: textPrompt, duration };
     if (family === "muse") {
@@ -491,9 +509,7 @@ if (h3) {
     } else {
         body.ratio = aspect;
         body.resolution = resolution;
-        body.generation_mode = !hasMedia
-            ? "text"
-            : videos.length || audios.length ? "multimodal" : "reference";
+        body.generation_mode = generationMode;
         if (images.length) body.reference_images = await publicUrls(images);
         if (videos.length) body.reference_videos = await publicUrls(videos);
         if (audios.length) body.reference_audios = await publicUrls(audios);
@@ -520,11 +536,11 @@ if (h3) {
         resolution,
         aspect_ratio: aspect,
         metadata: {
-            content: await contentItems(false),
+            content: await contentItems(),
         },
     };
 } else {
-    // Seedance 扩展 Videos 协议：用文件表单上传参考素材。
+    // 多素材使用 JSON；首尾帧仍用各自的文件字段。
     if (!["480p", "720p", "1080p"].includes(resolution)) {
         throw scriptError("Seedance 请使用 480p、720p 或 1080p，具体档位由所选模型决定");
     }
@@ -535,32 +551,34 @@ if (h3) {
         ? options.size
         : even(pixels * widthRatio / Math.min(widthRatio, heightRatio)) +
             "x" + even(pixels * heightRatio / Math.min(widthRatio, heightRatio));
-    const fields = {
-        model: name,
-        prompt: textPrompt,
-        seconds: String(duration),
-        size,
-        ratio: aspect,
-        resolution_name: resolution,
-        generate_audio: options.generateAudio !== false && options.generateAudio !== "false",
-        watermark: options.watermark === true || options.watermark === "true",
-        mode: reference ? "reference" : "frames",
-    };
-    body = new FormData();
-    for (const [key, value] of Object.entries(fields)) {
-        body.set(key, String(value));
-    }
-    for (const [index, source] of images.entries()) {
-        const field = reference
-            ? "image[]"
-            : index === 0 ? "first_frame" : "last_frame";
-        await appendFile(body, field, source, "image_" + (index + 1));
-    }
-    for (const [index, source] of videos.entries()) {
-        await appendFile(body, "video[]", source, "video_" + (index + 1));
-    }
-    for (const [index, source] of audios.entries()) {
-        await appendFile(body, "audio[]", source, "audio_" + (index + 1));
+    const fields = { model: name, prompt: textPrompt, seconds: duration, size };
+    const generate_audio = options.generateAudio !== false && options.generateAudio !== "false";
+    const watermark = options.watermark === true || options.watermark === "true";
+    if (reference && hasMedia) {
+        body = {
+            ...fields,
+            metadata: {
+                generate_audio,
+                watermark,
+                content: await contentItems(),
+            },
+        };
+    } else {
+        body = new FormData();
+        for (const [key, value] of Object.entries({
+            ...fields,
+            ratio: aspect,
+            resolution_name: resolution,
+            generate_audio,
+            watermark,
+            mode: reference ? "reference" : "frames",
+        })) {
+            body.set(key, String(value));
+        }
+        for (const [index, source] of images.entries()) {
+            const field = index === 0 ? "first_frame" : "last_frame";
+            await appendFrame(body, field, source, "image_" + (index + 1));
+        }
     }
 }
 
