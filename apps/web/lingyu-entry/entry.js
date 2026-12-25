@@ -126,7 +126,8 @@ function videoIdentity(record, taskId) {
     }
     url.searchParams.sort();
     const query = url.searchParams.toString().replaceAll("%7E", "~").replaceAll("*", "%2A");
-    return url.hostname + url.pathname + "?" + query;
+    // Match ParseVideoTaskReceipt's host:path:query, including the final colon for an empty query.
+    return [url.hostname, url.pathname, query].join(":");
 }
 
 async function historyVideo(identity, keyId, model, token, signal) {
